@@ -1,0 +1,44 @@
+// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+// ====================
+// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+// ... with NTL restriction stating that:
+// No trademark license is granted to use the trade names, trademarks, service
+// marks, or product names of Contributor, except as required to fulfill notice
+// requirements defined in MIT License.
+
+extension PrefMgr {
+  public static let shared: PrefMgr = {
+    var result = PrefMgr(
+      didAskForSyncingLMPrefs: {
+        if PrefMgr.shared.phraseReplacementEnabled {
+          LMMgr.loadUserPhraseReplacement()
+        }
+        if PrefMgr.shared.associatedPhrasesEnabled {
+          LMMgr.loadUserAssociatesData()
+        }
+        LMMgr.syncLMPrefs()
+      },
+      didAskForRefreshingSpeechSputnik: SpeechSputnik.shared.refreshStatus,
+      didAskForSyncingShiftKeyDetectorPrefs: {
+        SessionUI.shared.resyncShiftKeyUpCheckerSettings()
+      }
+    )
+    result.candidateKeyValidator = { candidateKeys in
+      result.validate(candidateKeys: candidateKeys)
+    }
+    return result
+  }()
+}
+
+// MARK: Guarded Method for Validating Candidate Keys.
+
+extension PrefMgrProtocol {
+  public func validate(candidateKeys: String) -> String? {
+    var excluded = ""
+    // 這個選項只要不是 0，那就是這四個鍵都被佔用了。
+    if candidateStateJKHLBehavior != 0 { excluded.append("jkhl") }
+    if useShiftQuestionToCallServiceMenu { excluded.append("?") }
+    excluded.append(IMEApp.isKeyboardJIS ? "_" : "`~")
+    return CandidateKey.validate(keys: candidateKeys, excluding: excluded)
+  }
+}
