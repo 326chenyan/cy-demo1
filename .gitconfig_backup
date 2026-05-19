@@ -1,0 +1,41 @@
+[core]
+        repositoryformatversion = 0
+        filemode = true
+        bare = false
+        logallrefupdates = true
+        ignorecase = false
+        precomposeunicode = true
+[submodule]
+        active = .
+[submodule "DictionaryData"]
+    	url = https://atomgit.com/vChewing/vChewing-VanguardLexicon.git
+[remote "origin"]
+        url = https://gitee.com/vChewing/vChewing-OSX-Legacy.git/
+        fetch = +refs/heads/*:refs/remotes/origin/*
+[branch "main"]
+        remote = origin
+        merge = refs/heads/main
+    	vscode-merge-base = origin/main
+[branch "upd/dev"]
+        remote = origin
+        merge = refs/heads/upd/dev
+[remote "atomgit"]
+        url = https://atomgit.com/vChewing/vChewing-OSX-Legacy.git/
+        fetch = +refs/heads/*:refs/remotes/atomgit/*
+[remote "gitlink"]
+        url = https://gitlink.org.cn/vChewing/vChewing-OSX-Legacy.git
+        fetch = +refs/heads/*:refs/remotes/gitlink/*
+[remote "gitcode"]
+        url = https://gitcode.net/vChewing/vChewing-OSX-Legacy.git/
+        fetch = +refs/heads/*:refs/remotes/gitcode/*
+[remote "github"]
+        url = https://github.com/vChewing/vChewing-OSX-Legacy/
+        fetch = +refs/heads/*:refs/remotes/github/*
+[remote "all"]
+        url = https://gitee.com/vChewing/vChewing-OSX-Legacy.git/
+        fetch = +refs/heads/*:refs/remotes/all/*
+        pushurl = https://atomgit.com/vChewing/vChewing-OSX-Legacy.git/
+        pushurl = https://gitee.com/vchewing/vChewing-OSX-Legacy.git/
+        pushurl = https://gitlink.org.cn/vChewing/vChewing-OSX-Legacy.git/
+        pushurl = https://gitcode.net/vChewing/vChewing-OSX-Legacy.git/
+        pushurl = https://github.com/vChewing/vChewing-OSX-Legacy/
