@@ -13,24 +13,14 @@
 
 extension InputHandlerProtocol {
   public func triageInput(event input: InputSignalProtocol) -> Bool {
-    guard session != nil else { return false }
+    guard let session = session else { return false }
     currentLM.syncPrefs()
-
-    let orchestrator = TriageOrchestrator<Self>(handlers: [
-      { input, handler in StateTransitionTriageHandler().handle(input: input, handler: handler) },
-      { input, handler in InvalidInputGuardHandler().handle(input: input, handler: handler) },
-      { input, handler in FunctionalKeyPassThroughHandler().handle(input: input, handler: handler) },
-      { input, handler in CapsLockHandler().handle(input: input, handler: handler) },
-      { input, handler in NumPadHandler().handle(input: input, handler: handler) },
-      { input, handler in HaninSymbolShortcutHandler().handle(input: input, handler: handler) },
-      { input, handler in CompositionDispatchHandler().handle(input: input, handler: handler) },
-      { input, handler in CandidateInvocationHandler().handle(input: input, handler: handler) },
-      { input, handler in BracketCandidateRotationHandler().handle(input: input, handler: handler) },
-      { input, handler in KeyCodeTriageHandler().handle(input: input, handler: handler) },
-      { input, handler in PostKeyCodeTriageHandler().handle(input: input, handler: handler) },
-      { input, handler in FinalGuardHandler().handle(input: input, handler: handler) },
-    ])
-
-    return orchestrator.triage(input: input, handler: self)
+    
+    let strategyManager = InputTriageStrategyManager(context: self)
+    if strategyManager.execute(input: input, context: self) {
+      return true
+    }
+    
+    return false
   }
 }
