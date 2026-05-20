@@ -236,3 +236,4 @@ public protocol PrefMgrProtocol {
   var usingHotKeyRevLookup: Bool { get set }
   var usingHotKeyInputMode: Bool { get set }
 }
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02

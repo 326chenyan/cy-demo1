@@ -13,28 +13,24 @@
 
 extension InputHandlerProtocol {
   public func triageInput(event input: InputSignalProtocol) -> Bool {
+    guard session != nil else { return false }
     currentLM.syncPrefs()
 
-    let strategies: [(InputSignalProtocol, Self) -> Bool?] = [
-      AbortionCommittingDeactivatedStrategy<Self>().triage,
-      CandidateStateStrategy<Self>().triage,
-      MarkingStateStrategy<Self>().triage,
-      FunctionalKeyStrategy<Self>().triage,
-      CapsLockAndNumPadStrategy<Self>().triage,
-      HaninSymbolStrategy<Self>().triage,
-      CompositionAndCandidateCallStrategy<Self>().triage,
-      KeyCodeTriageStrategy<Self>().triage,
-      CassetteDirectCommitStrategy<Self>().triage,
-      ArabicNumeralAndPunctuationStrategy<Self>().triage,
-      TerminalFallbackStrategy<Self>().triage
-    ]
+    let orchestrator = TriageOrchestrator<Self>(handlers: [
+      { input, handler in StateTransitionTriageHandler().handle(input: input, handler: handler) },
+      { input, handler in InvalidInputGuardHandler().handle(input: input, handler: handler) },
+      { input, handler in FunctionalKeyPassThroughHandler().handle(input: input, handler: handler) },
+      { input, handler in CapsLockHandler().handle(input: input, handler: handler) },
+      { input, handler in NumPadHandler().handle(input: input, handler: handler) },
+      { input, handler in HaninSymbolShortcutHandler().handle(input: input, handler: handler) },
+      { input, handler in CompositionDispatchHandler().handle(input: input, handler: handler) },
+      { input, handler in CandidateInvocationHandler().handle(input: input, handler: handler) },
+      { input, handler in BracketCandidateRotationHandler().handle(input: input, handler: handler) },
+      { input, handler in KeyCodeTriageHandler().handle(input: input, handler: handler) },
+      { input, handler in PostKeyCodeTriageHandler().handle(input: input, handler: handler) },
+      { input, handler in FinalGuardHandler().handle(input: input, handler: handler) },
+    ])
 
-    for strategy in strategies {
-      if let result = strategy(input, self) {
-        return result
-      }
-    }
-    
-    return false
+    return orchestrator.triage(input: input, handler: self)
   }
 }

@@ -8,21 +8,19 @@
 
 import Foundation
 
-public struct CandidateStateStrategy<Handler: InputHandlerProtocol>: InputTriageStrategy {
+// MARK: - FinalGuardHandler
+
+public struct FinalGuardHandler<Handler: InputHandlerProtocol>: TriageHandlerProtocol {
   public init() {}
-  
-  public func triage(input: InputSignalProtocol, handler: Handler) -> Bool? {
+
+  public func handle(input: InputSignalProtocol, handler: Handler) -> Bool? {
     guard let session = handler.session else { return false }
     let state = session.state
-    
-    switch state.type {
-    case .ofAssociates, .ofCandidates, .ofSymbolTable:
-      let result = handler.handleCandidate(input: input)
-      guard !result, state.type == .ofAssociates else { return true }
-      session.switchState(Handler.State.ofEmpty())
-      return handler.triageInput(event: input)
-    default:
-      return nil
-    }
+    guard state.hasComposition || !handler.isComposerOrCalligrapherEmpty else { return nil }
+    vCLog(
+      "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
+    )
+    handler.errorCallback?("A9BFF20E")
+    return true
   }
 }
