@@ -26,82 +26,59 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
 
   // MARK: Public
 
-  /// 正在監控的目錄 URL。
   public let url: URL
 
   public var folderDidChange: (() -> ())?
 
-  /// 控制事件觸發的去抖動間隔。
   public var debounceInterval: TimeInterval {
     didSet { updateDebouncer() }
   }
 
-  /// NSFilePresenter 協議要求的 OperationQueue。
   public var presentedItemOperationQueue: OperationQueue {
     folderMonitorOperationQueue
   }
 
-  /// NSFilePresenter 協議要求的監控對象。
   public var presentedItemURL: URL? {
     url
   }
 
-  /// 在指定時間內忽略檔案事件的通知回撥。
   public func suppressEvents(for interval: TimeInterval) {
     guard interval > 0 else { return }
-    let deadline = Date().timeIntervalSinceReferenceDate + interval
-    stateLock.withLock {
+    ignoreEventsLock.withLock {
+      let deadline = Date().addingTimeInterval(interval)
       if deadline > ignoreEventsUntil { ignoreEventsUntil = deadline }
     }
   }
 
   // MARK: Monitoring
 
-  /// 開始監控。在 Sandbox 中，這會將物件註冊為 File Presenter。
   public func startMonitoring() {
-    stateLock.lock()
-    if isMonitoring {
-      stateLock.unlock()
-      return
-    }
-    isMonitoring = true
-    stateLock.unlock()
-    // 在 Sandbox 且涉及 iCloud 時，NSFileCoordinator 是感知變動的關鍵。
+    guard !isMonitoring else { return }
     NSFileCoordinator.addFilePresenter(self)
+    isMonitoring = true
   }
 
-  /// 停止監控。
   public func stopMonitoring() {
-    stateLock.lock()
-    if !isMonitoring {
-      stateLock.unlock()
-      return
-    }
-    isMonitoring = false
-    stateLock.unlock()
+    guard isMonitoring else { return }
     NSFileCoordinator.removeFilePresenter(self)
     eventDebouncer?.invalidate()
+    isMonitoring = false
   }
 
   // MARK: NSFilePresenter Events
 
-  /// 當目錄下的子項目發生變動（寫入、移動、刪除）時由系統調用。
   public func presentedSubitemDidChange(at url: URL) {
-    // 過濾掉因為雲端正在下載導致的頻繁更新
     handleFolderDidChange()
   }
 
-  /// 當目錄本身發生屬性變動時調用。
   public func presentedItemDidChange() {
     handleFolderDidChange()
   }
 
   // MARK: Private
 
-  private let stateLock = NSLock()
   private var isMonitoring = false
 
-  /// 使用 OperationQueue 配合 NSFilePresenter。
   private let folderMonitorOperationQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "org.vchewing.FolderMonitorQueue"
@@ -110,7 +87,8 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }()
 
   private var eventDebouncer: Debouncer?
-  private var ignoreEventsUntil: TimeInterval = 0
+  private let ignoreEventsLock = NSLock()
+  private var ignoreEventsUntil = Date.distantPast
 
   private let resourceKeys: Set<URLResourceKey> = [
     .isDirectoryKey,
@@ -122,7 +100,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   private func updateDebouncer() {
     eventDebouncer?.invalidate()
     eventDebouncer = debounceInterval > 0
-      ? Debouncer(delay: debounceInterval, queue: .main) // 使用 Main 或是指定的 Queue
+      ? Debouncer(delay: debounceInterval, queue: .main)
       : nil
   }
 
@@ -138,23 +116,12 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }
 
   private func notifyIfReady() {
-    stateLock.lock()
-    let monitoring = isMonitoring
-    stateLock.unlock()
-    guard monitoring else { return }
-
+    guard isMonitoring else { return }
     guard !shouldIgnoreDueToSelfWrites() else { return }
-    // 檢查是否為雲端同步引起的暫態變化
     guard !shouldDeferDueToCloudDownload() else { return }
 
-    // 返回主執行緒執行回調，確保 UI 安全性
     DispatchQueue.main.async { [weak self] in
-      guard let self = self else { return }
-      self.stateLock.lock()
-      let stillMonitoring = self.isMonitoring
-      self.stateLock.unlock()
-      guard stillMonitoring else { return }
-      self.folderDidChange?()
+      self?.folderDidChange?()
     }
   }
 
@@ -162,7 +129,6 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
     let fileManager = FileManager.default
     let options: FileManager.DirectoryEnumerationOptions = [.skipsSubdirectoryDescendants]
 
-    // 注意：在 Sandbox 中，存取 iCloud 目錄可能需要 Security-Scoped Access
     let shouldAccess = url.startAccessingSecurityScopedResource()
     defer { if shouldAccess { url.stopAccessingSecurityScopedResource() } }
 
@@ -176,7 +142,6 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
       guard let values = try? fileURL.resourceValues(forKeys: resourceKeys) else { continue }
       if values.isDirectory == true { continue }
       guard values.isUbiquitousItem == true else { continue }
-      // 如果文件正在從雲端下載，暫時不觸發變動通知
       if values.ubiquitousItemDownloadingStatus != .current || values.ubiquitousItemIsDownloading == true {
         return true
       }
@@ -185,9 +150,8 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }
 
   private func shouldIgnoreDueToSelfWrites() -> Bool {
-    let now = Date().timeIntervalSinceReferenceDate
-    return stateLock.withLock {
-      now < ignoreEventsUntil
+    ignoreEventsLock.withLock {
+      Date() < ignoreEventsUntil
     }
   }
 }
