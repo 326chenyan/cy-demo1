@@ -14,13 +14,44 @@
 extension InputHandlerProtocol {
   public func triageInput(event input: InputSignalProtocol) -> Bool {
     guard let session = session else { return false }
+    var state: State { session.state }
     currentLM.syncPrefs()
-    
-    let strategyManager = InputTriageStrategyManager(context: self)
-    if strategyManager.execute(input: input, context: self) {
-      return true
-    }
-    
-    return false
+
+    let context = TriageContext(
+      session: session,
+      prefs: prefs,
+      currentLM: currentLM,
+      currentTypingMethod: currentTypingMethod,
+      errorCallback: errorCallback,
+      isJISKeyboard: isJISKeyboard,
+      isCompositorEmpty: isCompositorEmpty,
+      isComposerOrCalligrapherEmpty: isComposerOrCalligrapherEmpty,
+      assembler: assembler,
+      composer: composer,
+      calligrapher: calligrapher,
+      strCodePointBuffer: strCodePointBuffer,
+      mixedAlphanumericalBuffer: mixedAlphanumericalBuffer,
+      generateStateOfInputting: { [weak self] sansReading, guarded in
+        self?.generateStateOfInputting(sansReading: sansReading, guarded: guarded) ?? State.ofAbortion()
+      },
+      committableDisplayText: { [weak self] sansReading in
+        self?.committableDisplayText(sansReading: sansReading) ?? ""
+      },
+      commitOverflownComposition: { [weak self] in
+        self?.commitOverflownComposition ?? ""
+      },
+      generateArrayOfAssociates: { [weak self] pair in
+        self?.generateArrayOfAssociates(withPair: pair) ?? []
+      },
+      commitRomanNumeral: { [weak self] session in
+        self?.commitRomanNumeral(session: session) ?? false
+      },
+      isConsideredEmptyForNow: { [weak self] in
+        self?.isConsideredEmptyForNow ?? false
+      }
+    )
+
+    let pipeline = TriagePipeline(handler: self)
+    return pipeline.execute(input: input, state: state, context: context)
   }
 }
