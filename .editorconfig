@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 root = true
 
 [*]
@@ -15,3 +16,22 @@ indent_size = 2
 max_line_length = 100
 insert_final_newline = true
 trim_trailing_whitespace = true
+=======
+root = true
+
+[*]
+indent_style = space
+indent_size = 2
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+max_line_length = 100
+
+[*.swift]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+insert_final_newline = true
+trim_trailing_whitespace = true
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02

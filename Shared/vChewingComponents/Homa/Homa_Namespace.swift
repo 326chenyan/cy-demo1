@@ -1,6 +1,15 @@
+<<<<<<< HEAD
 // (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
 // ====================
 // This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
 
 /// The namespace for this package.
 public enum Homa {}
+=======
+// (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
+// ====================
+// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
+
+/// The namespace for this package.
+public enum Homa {}
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02

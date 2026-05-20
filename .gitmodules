@@ -1,3 +1,9 @@
+<<<<<<< HEAD
 [submodule "DictionaryData"]
 	path = DictionaryData
 	url = https://atomgit.com/vChewing/vChewing-VanguardLexicon.git
+=======
+[submodule "DictionaryData"]
+	path = DictionaryData
+	url = https://atomgit.com/vChewing/vChewing-VanguardLexicon.git
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02

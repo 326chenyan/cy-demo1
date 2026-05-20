@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 {
   "makefile.configureOnOpen": false,
 
@@ -18,3 +19,25 @@
     "sqlite3.h": true
   }
 }
+=======
+{
+  "makefile.configureOnOpen": false,
+
+  "files.exclude": {
+    "Build": true,
+    ".build": true,
+    ".swiftpm": true,
+    "**/.build": true,
+    "**/.swiftpm": true,
+    "sqlite3.h": true
+  },
+  "search.exclude": {
+    "Build": true,
+    ".build": true,
+    ".swiftpm": true,
+    "**/.build": true,
+    "**/.swiftpm": true,
+    "sqlite3.h": true
+  }
+}
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02

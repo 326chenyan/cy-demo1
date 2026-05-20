@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 補記：1) Homa Compositor はLGPLv3ライセンスを使用していますが、Swift プロジェクトでの静的リンクは例外として許容します。2) 唯音入力アプリは、複数の外部リソースからのデータで構成される Vanguard Corpus を使用しており、これらのリソースはGitHubリポジトリ（`vChewing/libvchewing-data`）にクレジットされています。Vanguard Corpusのデータコンパイラは、3-Clause BSDライセンスでリリースします。
 
 vChewing macOS: ＭＩＴ商標不許可ライセンス (MIT-NTL License)
@@ -22,3 +23,29 @@ $ 他の用いた一部のモジュール:
 - Note that Hotenka Chinese Converter is rewritten by Shiki Suen (using Swift) from Nick Chen's Objective-C library "NCChineseConverter" (MIT License).
 
 [The previous upstream EULA contents have been removed since this project is not including program contents from McBopomofo anymore. You may refer to their EULA contents hosted in their repository (GitHub://OpenVanilla/McBopomofo/). OpenVanilla is both "the name of a FOSS software developer group" and the name of a software developed by them (GitHub://OpenVanilla/OpenVanilla/). The OpenVanilla software (and SpaceChewing, commonly referred as "香草注音") is totally different from McBopomofo and is out-of-topic.]
+=======
+補記：1) Homa Compositor はLGPLv3ライセンスを使用していますが、Swift プロジェクトでの静的リンクは例外として許容します。2) 唯音入力アプリは、複数の外部リソースからのデータで構成される Vanguard Corpus を使用しており、これらのリソースはGitHubリポジトリ（`vChewing/libvchewing-data`）にクレジットされています。Vanguard Corpusのデータコンパイラは、3-Clause BSDライセンスでリリースします。
+
+vChewing macOS: ＭＩＴ商標不許可ライセンス (MIT-NTL License)
+
+© 2021 and onwards The vChewing Project.
+macOS 版唯音の開発：Shiki Suen。
+先代開発協力者 (v1.x)：Isaac Xen と Hiraku Wang。
+唯音語彙データの維持：Shiki Suen。
+
+以下に定める条件に従い、本ソフトウェアおよび関連文書のファイル（以下「ソフトウェア」）の複製を取得するすべての人に対し、ソフトウェアを無制限に扱うことを無償で許可します。これには、ソフトウェアの複製を使用、複写、変更、結合、掲載、頒布、サブライセンス、および/または販売する権利、およびソフトウェアを提供する相手に同じことを許可する権利も無制限に含まれます。
+
+イ）上記の著作権表示および本許諾表示を、ソフトウェアのすべての複製または重要な部分に記載するものとします。
+
+ロ）上記の通知要件を満たすために必要な場合を除き、コントリビューターの商号、商標、サービスマーク、または製品名を使用するための商標ライセンスは付与されていません。
+
+ソフトウェアは「現状のまま」で、明示であるか暗黙であるかを問わず、何らの保証もなく提供されます。ここでいう保証とは、商品性、特定の目的への適合性、および権利非侵害についての保証も含みますが、それに限定されるものではありません。 作者または著作権者は、契約行為、不法行為、またはそれ以外であろうと、ソフトウェアに起因または関連し、あるいはソフトウェアの使用またはその他の扱いによって生じる一切の請求、損害、その他の義務について何らの責任も負わないものとします。
+
+$ 他の用いた一部のモジュール:
+
+- LineReader: (c) 2019 and onwards Robert Muckle-Jones (Apache 2.0 License).
+- SwiftUI VDKComboBox: (c) 2022 and onwards Bryan Jones (CC BY-SA 4.0)
+- Note that Hotenka Chinese Converter is rewritten by Shiki Suen (using Swift) from Nick Chen's Objective-C library "NCChineseConverter" (MIT License).
+
+[The previous upstream EULA contents have been removed since this project is not including program contents from McBopomofo anymore. You may refer to their EULA contents hosted in their repository (GitHub://OpenVanilla/McBopomofo/). OpenVanilla is both "the name of a FOSS software developer group" and the name of a software developed by them (GitHub://OpenVanilla/OpenVanilla/). The OpenVanilla software (and SpaceChewing, commonly referred as "香草注音") is totally different from McBopomofo and is out-of-topic.]
+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02
