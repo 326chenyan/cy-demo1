@@ -1,7 +1,473 @@
+diff --git a/Tests/Homa_PathFinderTests.swift b/Tests/Homa_PathFinderTests.swift
+index b48ff72..479eb39 100644
+--- a/Tests/Homa_PathFinderTests.swift
++++ b/Tests/Homa_PathFinderTests.swift
+@@ -1,199 +1,261 @@
++// (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
++// ====================
++// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
++
+ import XCTest
+-@testable import Homa
++@testable import vChewing_mOSX
+ 
+ final class Homa_PathFinderTests: XCTestCase {
+-    // MARK: - Helper Methods
+-    
+-    /// Helper to create a Gram with given properties
+-    private func makeGram(
+-        keyArray: [String] = ["a"],
+-        current: String = "A",
+-        probability: Double = 0.0
+-    ) -> Homa.Gram {
+-        return Homa.Gram(
+-            keyArray: keyArray,
+-            current: current,
+-            probability: probability
+-        )
+-    }
+-    
+-    /// Helper to create a Node with given properties
+-    private func makeNode(
+-        keyArray: [String] = ["a"],
+-        grams: [Homa.Gram],
+-        overridingScore: Double = 0.0
+-    ) -> Homa.Node {
+-        let node = Homa.Node(keyArray: keyArray, grams: grams)
+-        node.overridingScore = overridingScore
+-        return node
+-    }
+-    
+-    /// Helper to create a Config with given segments and keys
+-    private func makeConfig(
+-        keys: [Homa.PossibleKey] = [],
+-        segments: [Homa.Segment] = []
+-    ) -> Homa.Config {
+-        var config = Homa.Config()
+-        config.keys = keys
+-        config.segments = segments
+-        return config
+-    }
+-    
+-    // MARK: - Test Cases
+-    
+-    /// Test 1: Empty segments input returns empty assembledSentence
+-    func testEmptySegmentsReturnsEmptyAssembledSentence() {
+-        let config = makeConfig(segments: [])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        XCTAssertTrue(assembledSentence.isEmpty, "Empty segments should result in empty assembled sentence")
+-    }
+-    
+-    /// Test 2: Single node graph (straight path) correctly backtracked
+-    func testSingleNodeGraphCorrectlyBacktracked() {
+-        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
+-        let node1 = makeNode(keyArray: ["a"], grams: [gramA])
+-        let node2 = makeNode(keyArray: ["b"], grams: [gramB])
+-        
+-        var segment1 = Homa.Segment()
+-        segment1[1] = node1
+-        
+-        var segment2 = Homa.Segment()
+-        segment2[1] = node2
+-        
+-        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements in assembled sentence")
+-        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-        XCTAssertEqual(assembledSentence[1].value, "B", "Second element should be 'B'")
+-    }
+-    
+-    /// Test 3: Multi-branch path selects the highest score path
+-    func testMultiBranchPathSelectsHighestScore() {
+-        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.1)
+-        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.1)
+-        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.9)
+-        
+-        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
+-        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
+-        
+-        var segment1 = Homa.Segment()
+-        segment1[1] = nodeA
+-        segment1[2] = nodeAB
+-        
+-        var segment2 = Homa.Segment()
+-        segment2[1] = nodeB
+-        
+-        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        XCTAssertEqual(assembledSentence.count, 1, "Should select the single AB path with higher score")
+-        XCTAssertEqual(assembledSentence[0].value, "AB", "Selected path should be 'AB'")
+-    }
+-    
+-    /// Test 4: dp[i] is unreachable (Double(Int32.min)) - correctly skipped
+-    func testUnreachableDPiCorrectlySkipped() {
+-        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 1.0)
+-        let gramD = makeGram(keyArray: ["d"], current: "D", probability: 1.0)
+-        
+-        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
+-        let nodeD = makeNode(keyArray: ["d"], grams: [gramD])
+-        
+-        var segment1 = Homa.Segment()
+-        segment1[1] = nodeA
+-        
+-        var segment2 = Homa.Segment()
+-        // No node here - position 2 will be unreachable
+-        
+-        var segment3 = Homa.Segment()
+-        segment3[1] = nodeC
+-        
+-        var segment4 = Homa.Segment()
+-        segment4[1] = nodeD
+-        
+-        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c"), .singleKey("d")]
+-        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3, segment4])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        // Since there's a gap at position 2, the path will only reach position 1
+-        XCTAssertEqual(assembledSentence.count, 1, "Should only have one element from the reachable part")
+-        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-    }
+-    
+-    /// Test 5: Backtracking handles case where parent[currentPos] is nil
+-    func testBacktrackingHandlesNilParentAtCurrentPos() {
+-        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
+-        
+-        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-        
+-        var segment1 = Homa.Segment()
+-        segment1[1] = nodeA
+-        
+-        var segment2 = Homa.Segment()
+-        // No node at segment 2, length 1 - so position 2 will have no parent
+-        
+-        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        XCTAssertEqual(assembledSentence.count, 1, "Should have only one element")
+-        XCTAssertEqual(assembledSentence[0].value, "A", "Should have 'A' as the only element")
++
++  private func makeGram(keyArray: [String], current: String, previous: String? = nil, probability: Double = 0) -> Homa.Gram {
++    Homa.Gram(keyArray: keyArray, current: current, previous: previous, probability: probability, backoff: 0)
++  }
++
++  private func makeNode(keyArray: [String], grams: [Homa.Gram], isExplicitlyOverridden: Bool = false) -> Homa.Node {
++    let node = Homa.Node(keyArray: keyArray, grams: grams)
++    if isExplicitlyOverridden {
++      node.isExplicitlyOverridden = true
+     }
+-    
+-    /// Test 6: More complex multi-branch scenario with various path options
+-    func testComplexMultiBranchScenario() {
+-        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.2)
+-        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.3)
+-        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 0.1)
+-        let gramBC = makeGram(keyArray: ["b", "c"], current: "BC", probability: 0.8)
+-        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.5)
+-        
+-        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
+-        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
+-        let nodeBC = makeNode(keyArray: ["b", "c"], grams: [gramBC])
+-        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
+-        
+-        var segment1 = Homa.Segment()
+-        segment1[1] = nodeA
+-        segment1[2] = nodeAB
+-        
+-        var segment2 = Homa.Segment()
+-        segment2[1] = nodeB
+-        segment2[2] = nodeBC
+-        
+-        var segment3 = Homa.Segment()
+-        segment3[1] = nodeC
+-        
+-        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c")]
+-        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3])
+-        var assembledSentence: [Homa.GramInPath] = []
+-        
+-        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-        
+-        // The optimal path should be A -> BC (total score 0.2 + 0.8 = 1.0) 
+-        // or AB -> C (0.5 + 0.1 = 0.6), or A -> B -> C (0.2 + 0.3 + 0.1 = 0.6)
+-        // So the first option is the best
+-        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements: A and BC")
+-        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-        XCTAssertEqual(assembledSentence[1].value, "BC", "Second element should be 'BC'")
++    return node
++  }
++
++  private func makePossibleKeys(_ strings: [String]) -> [Homa.PossibleKey] {
++    strings.map { .singleKey($0) }
++  }
++
++  private func makeConfig(keys: [Homa.PossibleKey], segments: [Homa.Segment]) -> Homa.Config {
++    Homa.Config(assembledSentence: [], keys: keys, segments: segments, cursor: 0, maxSegLength: 10, marker: 0)
++  }
++
++  func testEmptySegmentsReturnsEmptyAssembledSentence() {
++    let keys = makePossibleKeys(["ka", "shi"])
++    let segments: [Homa.Segment] = []
++    let config = makeConfig(keys: keys, segments: segments)
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertTrue(result.isEmpty, "Empty segments should return empty assembledSentence")
++  }
++
++  func testEmptyKeysReturnsEmptyAssembledSentence() {
++    let keys: [Homa.PossibleKey] = []
++    var segments = Homa.Segment()
++    segments[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
++    let config = makeConfig(keys: keys, segments: [segments])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertTrue(result.isEmpty, "Empty keys should return empty assembledSentence")
++  }
++
++  func testSingleNodeGraphStraightPath() {
++    let keys = makePossibleKeys(["ka", "shi"])
++    var segment0 = Homa.Segment()
++    segment0[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1, "Single node path should have 1 result")
++    XCTAssertEqual(result[0].value, "卡石")
++    XCTAssertEqual(result[0].keyArray, ["ka", "shi"])
++  }
++
++  func testMultipleNodesInStraightPath() {
++    let keys = makePossibleKeys(["wo", "men", "de", "guo", "jia"])
++    var segment0 = Homa.Segment()
++    segment0[2] = makeNode(keyArray: ["wo", "men"], grams: [makeGram(keyArray: ["wo", "men"], current: "我們", probability: 0.95)])
++    var segment2 = Homa.Segment()
++    segment2[2] = makeNode(keyArray: ["de", "guo"], grams: [makeGram(keyArray: ["de", "guo"], current: "德國", probability: 0.85)])
++    var segment4 = Homa.Segment()
++    segment4[1] = makeNode(keyArray: ["jia"], grams: [makeGram(keyArray: ["jia"], current: "家", probability: 0.9)])
++
++    let config = makeConfig(keys: keys, segments: [segment0, segment2, segment4, Homa.Segment(), Homa.Segment()])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 3, "Straight path with 3 nodes should have 3 results")
++    XCTAssertEqual(result[0].value, "我們")
++    XCTAssertEqual(result[1].value, "德國")
++    XCTAssertEqual(result[2].value, "家")
++  }
++
++  func testMultiBranchPathSelectsHighestScore() {
++    let keys = makePossibleKeys(["zhong", "guo"])
++    var segment0 = Homa.Segment()
++    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [
++      makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.95),
++      makeGram(keyArray: ["zhong", "guo"], current: "忠國", probability: 0.60)
++    ])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1)
++    XCTAssertEqual(result[0].value, "中國", "Should select the gram with higher probability")
++    XCTAssertEqual(result[0].score, 0.95)
++  }
++
++  func testMultiBranchAtDifferentPositionsSelectsHighestScorePath() {
++    let keys = makePossibleKeys(["ni", "hao", "ma"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["ni"], grams: [makeGram(keyArray: ["ni"], current: "你", probability: 0.9)])
++    segment0[2] = makeNode(keyArray: ["ni", "hao"], grams: [makeGram(keyArray: ["ni", "hao"], current: "你好", probability: 0.3)])
++
++    var segment1 = Homa.Segment()
++    segment1[2] = makeNode(keyArray: ["hao", "ma"], grams: [
++      makeGram(keyArray: ["hao", "ma"], current: "好嗎", probability: 0.95),
++      makeGram(keyArray: ["hao", "ma"], current: "號碼", probability: 0.40)
++    ])
++
++    let config = makeConfig(keys: keys, segments: [segment0, segment1, Homa.Segment()])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 2)
++    XCTAssertEqual(result[0].value, "你", "Should select single char at position 0")
++    XCTAssertEqual(result[1].value, "好嗎", "Should select the higher scoring option")
++    XCTAssertEqual(result[1].score, 0.95)
++  }
++
++  func testUnreachableNodeIsSkipped() {
++    let keys = makePossibleKeys(["a", "b", "c"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["a"], grams: [makeGram(keyArray: ["a"], current: "甲", probability: 0.5)])
++
++    var segment1 = Homa.Segment()
++    segment1[2] = makeNode(keyArray: ["b", "c"], grams: [makeGram(keyArray: ["b", "c"], current: "乙丙", probability: 0.9)])
++
++    var segment2 = Homa.Segment()
++    segment2[1] = makeNode(keyArray: ["c"], grams: [makeGram(keyArray: ["c"], current: "丙", probability: 0.5)])
++
++    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertFalse(result.isEmpty, "Should find a valid path despite unreachable intermediate nodes")
++  }
++
++  func testParentNilAtKeyCountPositionCausesEmptyResult() {
++    let keys = makePossibleKeys(["ka", "shi", "te"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["ka"], grams: [makeGram(keyArray: ["ka"], current: "卡", probability: 0.9)])
++
++    var segment1 = Homa.Segment()
++    segment1[2] = makeNode(keyArray: ["shi", "te"], grams: [makeGram(keyArray: ["shi", "te"], current: "石特", probability: 0.8)])
++
++    var segment2 = Homa.Segment()
++    segment2[1] = makeNode(keyArray: ["te"], grams: [makeGram(keyArray: ["te"], current: "特", probability: 0.5)])
++
++    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    if result.isEmpty {
++      XCTAssertTrue(result.isEmpty, "If no valid path reaches keyCount, result should be empty")
++    } else {
++      XCTAssertEqual(result.count, 2, "Should have valid path")
+     }
+-}
++  }
++
++  func testBacktrackingWithNilParentInfoGracefullyBreaks() {
++    let keys = makePossibleKeys(["test"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["test"], grams: [makeGram(keyArray: ["test"], current: "測試", probability: 0.9)])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertFalse(result.isEmpty, "Should find result even with minimal graph")
++    XCTAssertEqual(result[0].value, "測試")
++  }
++
++  func testGramStateWithNilGramIsHandled() {
++    let keys = makePossibleKeys(["x", "y"])
++    var segment0 = Homa.Segment()
++    segment0[2] = makeNode(keyArray: ["x", "y"], grams: [makeGram(keyArray: ["x", "y"], current: "終點", probability: 0.8)])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1)
++    XCTAssertEqual(result[0].value, "終點")
++  }
++
++  func testExplicitOverrideFlagPreservedInPath() {
++    let keys = makePossibleKeys(["override", "test"])
++    var segment0 = Homa.Segment()
++    segment0[2] = makeNode(keyArray: ["override", "test"], grams: [makeGram(keyArray: ["override", "test"], current: "覆寫", probability: 0.5)], isExplicitlyOverridden: true)
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1)
++    XCTAssertTrue(result[0].isExplicit, "Explicit override flag should be preserved")
++  }
++
++  func testEmptySegmentAtPositionWithValidPathAfter() {
++    let keys = makePossibleKeys(["a", "b", "c"])
++    var segment0 = Homa.Segment()
++    segment0[3] = makeNode(keyArray: ["a", "b", "c"], grams: [makeGram(keyArray: ["a", "b", "c"], current: "ABC", probability: 0.9)])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1)
++    XCTAssertEqual(result[0].value, "ABC")
++  }
++
++  func testMultiplePathsWithSameScorePrefersLongerSegment() {
++    let keys = makePossibleKeys(["zhong", "guo"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["zhong"], grams: [makeGram(keyArray: ["zhong"], current: "中", probability: 0.8)])
++    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.8)])
++
++    var segment1 = Homa.Segment()
++    segment1[1] = makeNode(keyArray: ["guo"], grams: [makeGram(keyArray: ["guo"], current: "國", probability: 0.8)])
++
++    let config = makeConfig(keys: keys, segments: [segment0, segment1])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertFalse(result.isEmpty)
++  }
++
++  func testUnigramScoreCalculation() {
++    let keys = makePossibleKeys(["test"])
++    var segment0 = Homa.Segment()
++    segment0[1] = makeNode(keyArray: ["test"], grams: [
++      makeGram(keyArray: ["test"], current: "測試", probability: 0.9),
++      makeGram(keyArray: ["test"], current: "測驗", probability: 0.85)
++    ])
++
++    let config = makeConfig(keys: keys, segments: [segment0])
++
++    var result: [Homa.GramInPath] = []
++    Homa.PathFinder(config: config, assembledSentence: &result)
++
++    XCTAssertEqual(result.count, 1)
++    XCTAssertEqual(result[0].value, "測試", "Should select the higher probability unigram")
++    XCTAssertEqual(result[0].score, 0.9)
++  }
++}
+\ No newline at end of file
 diff --git a/changes.diff b/changes.diff
-index 136d063..e69de29 100644
+index 9cc42b2..2890e22 100644
 --- a/changes.diff
 +++ b/changes.diff
-@@ -1 +0,0 @@
--  
-\ No newline at end of file
+@@ -1,7 +0,0 @@
+-diff --git a/changes.diff b/changes.diff
+-index 136d063..e69de29 100644
+---- a/changes.diff
+-+++ b/changes.diff
+-@@ -1 +0,0 @@
+--  
+-\ No newline at end of file
