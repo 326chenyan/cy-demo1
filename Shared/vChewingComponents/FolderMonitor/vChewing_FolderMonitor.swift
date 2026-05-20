@@ -26,59 +26,74 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
 
   // MARK: Public
 
+  /// 正在監控的目錄 URL。
   public let url: URL
 
   public var folderDidChange: (() -> ())?
 
+  /// 控制事件觸發的去抖動間隔。
   public var debounceInterval: TimeInterval {
     didSet { updateDebouncer() }
   }
 
+  /// NSFilePresenter 協議要求的 OperationQueue。
   public var presentedItemOperationQueue: OperationQueue {
     folderMonitorOperationQueue
   }
 
+  /// NSFilePresenter 協議要求的監控對象。
   public var presentedItemURL: URL? {
     url
   }
 
+  /// 在指定時間內忽略檔案事件的通知回撥。
   public func suppressEvents(for interval: TimeInterval) {
     guard interval > 0 else { return }
+    let deadline = Date().addingTimeInterval(interval)
     ignoreEventsLock.withLock {
-      let deadline = Date().addingTimeInterval(interval)
       if deadline > ignoreEventsUntil { ignoreEventsUntil = deadline }
     }
   }
 
   // MARK: Monitoring
 
+  /// 開始監控。在 Sandbox 中，這會將物件註冊為 File Presenter。
   public func startMonitoring() {
-    guard !isMonitoring else { return }
-    NSFileCoordinator.addFilePresenter(self)
-    isMonitoring = true
+    stateLock.withLock {
+      guard !isMonitoring else { return }
+      NSFileCoordinator.addFilePresenter(self)
+      isMonitoring = true
+    }
   }
 
+  /// 停止監控。
   public func stopMonitoring() {
-    guard isMonitoring else { return }
-    NSFileCoordinator.removeFilePresenter(self)
-    eventDebouncer?.invalidate()
-    isMonitoring = false
+    stateLock.withLock {
+      guard isMonitoring else { return }
+      NSFileCoordinator.removeFilePresenter(self)
+      eventDebouncer?.invalidate()
+      isMonitoring = false
+    }
   }
 
   // MARK: NSFilePresenter Events
 
+  /// 當目錄下的子項目發生變動（寫入、移動、刪除）時由系統調用。
   public func presentedSubitemDidChange(at url: URL) {
     handleFolderDidChange()
   }
 
+  /// 當目錄本身發生屬性變動時調用。
   public func presentedItemDidChange() {
     handleFolderDidChange()
   }
 
   // MARK: Private
 
+  private let stateLock = NSLock()
   private var isMonitoring = false
 
+  /// 使用 OperationQueue 配合 NSFilePresenter。
   private let folderMonitorOperationQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "org.vchewing.FolderMonitorQueue"
@@ -105,23 +120,31 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }
 
   private func handleFolderDidChange() {
-    if let eventDebouncer {
-      eventDebouncer.schedule { [weak self] in
-        guard let this = self else { return }
-        this.notifyIfReady()
+    stateLock.withLock {
+      guard isMonitoring else { return }
+      if let eventDebouncer {
+        eventDebouncer.schedule { [weak self] in
+          guard let this = self else { return }
+          this.notifyIfReady()
+        }
+        return
       }
-      return
+      notifyIfReady()
     }
-    notifyIfReady()
   }
 
   private func notifyIfReady() {
-    guard isMonitoring else { return }
-    guard !shouldIgnoreDueToSelfWrites() else { return }
+    stateLock.withLock {
+      guard isMonitoring else { return }
+      guard !shouldIgnoreDueToSelfWrites() else { return }
+    }
     guard !shouldDeferDueToCloudDownload() else { return }
 
     DispatchQueue.main.async { [weak self] in
-      self?.folderDidChange?()
+      self?.stateLock.withLock {
+        guard self?.isMonitoring == true else { return }
+        self?.folderDidChange?()
+      }
     }
   }
 
