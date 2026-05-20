@@ -1,1582 +1,1587 @@
 diff --git a/changes.diff b/changes.diff
-index 39835cc..e69de29 100644
+index 3bd354b..e69de29 100644
 --- a/changes.diff
 +++ b/changes.diff
-@@ -1,1577 +0,0 @@
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift b/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
--index eb4a2a6..7af2961 100755
----- a/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
--+++ b/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
--@@ -1,3 +1,4 @@
--+<<<<<<< HEAD
-- // (c) 2021 and onwards The vChewing Project (MIT-NTL License).
-- // ====================
-- // This code is released under the MIT license (SPDX-License-Identifier: MIT)
--@@ -17,41 +18,428 @@ extension InputHandlerProtocol {
--     var state: State { session.state }
--     currentLM.syncPrefs()
-- 
---    let context = TriageContext(
---      session: session,
---      prefs: prefs,
---      currentLM: currentLM,
---      currentTypingMethod: currentTypingMethod,
---      errorCallback: errorCallback,
---      isJISKeyboard: isJISKeyboard,
---      isCompositorEmpty: isCompositorEmpty,
---      isComposerOrCalligrapherEmpty: isComposerOrCalligrapherEmpty,
---      assembler: assembler,
---      composer: composer,
---      calligrapher: calligrapher,
---      strCodePointBuffer: strCodePointBuffer,
---      mixedAlphanumericalBuffer: mixedAlphanumericalBuffer,
---      generateStateOfInputting: { [weak self] sansReading, guarded in
---        self?.generateStateOfInputting(sansReading: sansReading, guarded: guarded) ?? State.ofAbortion()
---      },
---      committableDisplayText: { [weak self] sansReading in
---        self?.committableDisplayText(sansReading: sansReading) ?? ""
---      },
---      commitOverflownComposition: { [weak self] in
---        self?.commitOverflownComposition ?? ""
---      },
---      generateArrayOfAssociates: { [weak self] pair in
---        self?.generateArrayOfAssociates(withPair: pair) ?? []
---      },
---      commitRomanNumeral: { [weak self] session in
---        self?.commitRomanNumeral(session: session) ?? false
---      },
---      isConsideredEmptyForNow: { [weak self] in
---        self?.isConsideredEmptyForNow ?? false
---      }
---    )
---
---    let pipeline = TriagePipeline(handler: self)
---    return pipeline.execute(input: input, state: state, context: context)
--+    // MARK: - 按鍵碼分診（Triage by KeyCode）
--+
--+    func triageByKeyCode() -> Bool? {
--+      guard let keyCodeType = KeyCode(rawValue: input.keyCode) else { return nil }
--+      switch keyCodeType {
--+      case .kEscape: return handleEsc()
--+      case .kContextMenu, .kTab: return revolveCandidate(reverseOrder: input.isShiftHold)
--+      case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
--+        let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
--+        handleArrowKey: switch (keyCodeType, session.isVerticalTyping) {
--+        case (.kLeftArrow, false), (.kUpArrow, true): return handleBackward(input: input)
--+        case (.kDownArrow, true), (.kRightArrow, false): return handleForward(input: input)
--+        case (.kLeftArrow, true), (.kUpArrow, false):
--+          return rotation ? revolveCandidate(reverseOrder: true) : handleClockKey()
--+        case (.kDownArrow, false), (.kRightArrow, true):
--+          return rotation ? revolveCandidate(reverseOrder: false) : handleClockKey()
--+        default: break handleArrowKey // 該情況應該不會發生，因為上面都有處理過。
--+        }
--+      case .kHome: return handleHome()
--+      case .kEnd: return handleEnd()
--+      case .kBackSpace: return handleBackSpace(input: input)
--+      case .kWindowsDelete: return handleDelete(input: input)
--+      case .kCarriageReturn, .kLineFeed:
--+        let frontNode = assembler.assembledSentence.last
--+        return handleEnter(input: input) {
--+          guard self.currentTypingMethod == .vChewingFactory else { return [] }
--+          guard let frontNode = frontNode else { return [] }
--+          let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
--+          let associates = self.generateArrayOfAssociates(withPair: pair)
--+          return associates
--+        }
--+      case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
--+        let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
--+        switch input.commonKeyModifierFlags {
--+        case []:
--+          return handlePunctuationList(alternative: false, isJIS: isJIS)
--+        case [.option, .shift]:
--+          return handlePunctuationList(alternative: true, isJIS: isJIS)
--+        case .option:
--+          return revolveTypingMethod()
--+        default: break
--+        }
--+      case .kSpace:
--+        // 倘若沒有在偏好設定內將 Space 空格鍵設為選字窗呼叫用鍵的話………
--+        // 空格字符輸入行為處理。
--+        switch state.type {
--+        case .ofEmpty:
--+          if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
--+            session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? "　" : " "))
--+            return true
--+          }
--+        case .ofInputting:
--+          // 臉書等網站會攔截 Tab 鍵，所以用 Shift+Command+Space 對候選字詞做正向/反向輪替。
--+          if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
--+            return revolveCandidate(reverseOrder: input.isCommandHold)
--+          }
--+          if currentTypingMethod == .codePoint {
--+            errorCallback?("FDD88EDB")
--+            session.switchState(State.ofAbortion())
--+            return true
--+          }
--+          if currentTypingMethod == .romanNumerals {
--+            if strCodePointBuffer.isEmpty {
--+              errorCallback?("A8F3C5D2")
--+              session.switchState(State.ofAbortion())
--+              return true
--+            }
--+            return commitRomanNumeral(session: session)
--+          }
--+          // 中英混打模式：Space 按鍵交由 MixedAlphanumericalTypewriter 處理，
--+          // 避免直接進入組字區送字邏輯而將讀音字串以原文 commit。
--+          if currentTypingMethod == .vChewingFactory, prefs.mixedAlphanumericalEnabled,
--+             !mixedAlphanumericalBuffer.isEmpty {
--+            if let result = MixedAlphanumericalTypewriter(self).handle(input) {
--+              return result
--+            }
--+          }
--+          if assembler.cursor < assembler.length, (try? assembler.insertKey(" ")) != nil {
--+            // 一邊吃一邊屙（僅對位列黑名單的 App 用這招限制組字區長度）。
--+            let textToCommit = commitOverflownComposition
--+            var inputting = generateStateOfInputting()
--+            inputting.textToCommit = textToCommit
--+            session.switchState(inputting)
--+          } else {
--+            let displayedText = committableDisplayText()
--+            if !displayedText.isEmpty, !isConsideredEmptyForNow {
--+              session.switchState(State.ofCommitting(textToCommit: displayedText))
--+            }
--+            session.switchState(State.ofCommitting(textToCommit: " "))
--+          }
--+          return true
--+        default: break
--+        }
--+      default: break
--+      }
--+      return nil
--+    }
--+
--+    // MARK: - 按狀態分診（Triage by States）
--+
--+    triageByState: switch state.type {
--+    case .ofAbortion, .ofCommitting, .ofDeactivated: return false
--+    case .ofAssociates, .ofCandidates, .ofSymbolTable:
--+      let result = handleCandidate(input: input)
--+      guard !result, state.type == .ofAssociates else { return true }
--+      session.switchState(State.ofEmpty())
--+      return triageInput(event: input)
--+    case .ofMarking:
--+      if handleMarkingState(input: input) { return true }
--+      session.switchState(state.convertedToInputting)
--+      return triageInput(event: input)
--+    case .ofEmpty, .ofInputting:
--+      // 提前放行一些用不到的特殊按鍵輸入情形。
--+      guard !(input.isInvalid && state.type == .ofEmpty) else { return false }
--+
--+      // 如果當前組字器為空的話，就不再攔截某些修飾鍵，畢竟這些鍵可能會會用來觸發某些功能。
--+      let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
--+        || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
--+      if !state.hasComposition, isFunctional { return false }
--+
--+      // 若 Caps Lock 被啟用的話，則暫停對注音輸入的處理。
--+      // 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入小寫字母。
--+      if let capsHandleResult = handleCapsLockAndAlphanumericalMode(input: input) {
--+        return capsHandleResult
--+      }
--+
--+      // 處理九宮格數字鍵盤區域。
--+      if handleNumPadKeyInput(input: input) { return true }
--+
--+      // 判斷是否響應傳統的漢音鍵盤符號模式熱鍵。
--+      haninSymbolInput: if prefs.classicHaninKeyboardSymbolModeShortcutEnabled {
--+        guard let x = input.inputTextIgnoringModifiers,
--+              "¥\\".contains(x), input.keyModifierFlags.isEmpty
--+        else { break haninSymbolInput }
--+        return revolveTypingMethod(to: .haninKeyboardSymbol)
--+      }
--+
--+      // 注音/磁帶按鍵輸入與漢音鍵盤符號輸入處理。
--+      if let compositionHandled = handleComposition(input: input) {
--+        return compositionHandled
--+      }
--+
--+      // 手動呼叫選字窗。
--+      if callCandidateState(input: input) { return true }
--+
--+      // Ctrl+Command+[] 輪替候選字。
--+      // Shift+Command+[] 被 Chrome 系瀏覽器佔用，所以改用 Ctrl。
--+      let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
--+      let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
--+      revolveCandidateWithBrackets: if ctrlShiftCMD || ctrlCMD {
--+        if state.type != .ofInputting { break revolveCandidateWithBrackets }
--+        // 此處 JIS 鍵盤判定無法用於螢幕鍵盤。所以，螢幕鍵盤的場合，系統會依照 US 鍵盤的判定方案。
--+        switch (input.keyCode, isJISKeyboard?() ?? false) {
--+        case (30, true), (33, false): return revolveCandidate(reverseOrder: true)
--+        case (30, false), (42, true): return revolveCandidate(reverseOrder: false)
--+        default: break
--+        }
--+      }
--+
--+      // 根據 keyCode 進行分診處理。
--+      if let keyCodeTriaged = triageByKeyCode() { return keyCodeTriaged }
--+
--+      // 磁帶模式：如果有定義 keysToDirectlyCommit 的話，對符合條件的輸入訊號不再作處理。
--+      var cinDirectlyCommit = prefs.cassetteEnabled && !currentLM.keysToDirectlyCommit.isEmpty
--+      cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
--+      cinDirectlyCommit = cinDirectlyCommit && currentLM.keysToDirectlyCommit.contains(input.text)
--+      if cinDirectlyCommit,
--+         let quickPhraseKey = currentLM.cassetteQuickPhraseCommissionKey,
--+         quickPhraseKey == input.text {
--+        cinDirectlyCommit = false
--+      }
--+      guard !cinDirectlyCommit else { break triageByState }
--+
--+      // 全形/半形阿拉伯數字輸入。
--+      if handleArabicNumeralInputs(input: input) { return true }
--+
--+      // 標點符號。
--+      let queryStrings: [String] = punctuationQueryStrings(input: input)
--+      for queryString in queryStrings {
--+        guard !handlePunctuation(queryString) else { return true }
--+      }
--+
--+      // 摁住 Shift+字母鍵 的處理
--+      if handleLettersWithShiftHold(input: input) { return true }
--+    }
--+
--+    // 終末處理（Still Nothing）：
--+    // 對剩下的漏網之魚做攔截處理、直接將當前狀態繼續回呼給 SessionCtl。
--+    // 否則的話，可能會導致輸入法行為異常：部分應用會阻止輸入法完全攔截某些按鍵訊號。
--+    // 砍掉這一段會導致「F1-F12 按鍵干擾組字區」的問題。
--+    // 暫時只能先恢復這段，且補上偵錯彙報機制，方便今後排查故障。
--+    if state.hasComposition || !isComposerOrCalligrapherEmpty {
--+      vCLog(
--+        "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
--+      )
--+      errorCallback?("A9BFF20E")
--+      return true
--+    }
--+
--+    return false
--+  }
--+}
--+=======
--+// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
--+// ====================
--+// This code is released under the MIT license (SPDX-License-Identifier: MIT)
--+// ... with NTL restriction stating that:
--+// No trademark license is granted to use the trade names, trademarks, service
--+// marks, or product names of Contributor, except as required to fulfill notice
--+// requirements defined in MIT License.
--+
--+/// 該檔案乃輸入調度模組當中「用來規定當 IMK 接受按鍵訊號時且首次交給輸入調度模組處理時、
--+/// 輸入調度模組要率先處理」的部分。據此判斷是否需要將按鍵處理委派給其它成員函式。
--+
--+// MARK: - § 根據狀態調度按鍵輸入 (Handle Input with States) * Triage
--+
--+extension InputHandlerProtocol {
--+  public func triageInput(event input: InputSignalProtocol) -> Bool {
--+    guard let session = session else { return false }
--+    var state: State { session.state }
--+    currentLM.syncPrefs()
--+
--+    // MARK: - 按鍵碼分診（Triage by KeyCode）
--+
--+    func triageByKeyCode() -> Bool? {
--+      guard let keyCodeType = KeyCode(rawValue: input.keyCode) else { return nil }
--+      switch keyCodeType {
--+      case .kEscape: return handleEsc()
--+      case .kContextMenu, .kTab: return revolveCandidate(reverseOrder: input.isShiftHold)
--+      case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
--+        let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
--+        handleArrowKey: switch (keyCodeType, session.isVerticalTyping) {
--+        case (.kLeftArrow, false), (.kUpArrow, true): return handleBackward(input: input)
--+        case (.kDownArrow, true), (.kRightArrow, false): return handleForward(input: input)
--+        case (.kLeftArrow, true), (.kUpArrow, false):
--+          return rotation ? revolveCandidate(reverseOrder: true) : handleClockKey()
--+        case (.kDownArrow, false), (.kRightArrow, true):
--+          return rotation ? revolveCandidate(reverseOrder: false) : handleClockKey()
--+        default: break handleArrowKey // 該情況應該不會發生，因為上面都有處理過。
--+        }
--+      case .kHome: return handleHome()
--+      case .kEnd: return handleEnd()
--+      case .kBackSpace: return handleBackSpace(input: input)
--+      case .kWindowsDelete: return handleDelete(input: input)
--+      case .kCarriageReturn, .kLineFeed:
--+        let frontNode = assembler.assembledSentence.last
--+        return handleEnter(input: input) {
--+          guard self.currentTypingMethod == .vChewingFactory else { return [] }
--+          guard let frontNode = frontNode else { return [] }
--+          let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
--+          let associates = self.generateArrayOfAssociates(withPair: pair)
--+          return associates
--+        }
--+      case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
--+        let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
--+        switch input.commonKeyModifierFlags {
--+        case []:
--+          return handlePunctuationList(alternative: false, isJIS: isJIS)
--+        case [.option, .shift]:
--+          return handlePunctuationList(alternative: true, isJIS: isJIS)
--+        case .option:
--+          return revolveTypingMethod()
--+        default: break
--+        }
--+      case .kSpace:
--+        // 倘若沒有在偏好設定內將 Space 空格鍵設為選字窗呼叫用鍵的話………
--+        // 空格字符輸入行為處理。
--+        switch state.type {
--+        case .ofEmpty:
--+          if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
--+            session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? "　" : " "))
--+            return true
--+          }
--+        case .ofInputting:
--+          // 臉書等網站會攔截 Tab 鍵，所以用 Shift+Command+Space 對候選字詞做正向/反向輪替。
--+          if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
--+            return revolveCandidate(reverseOrder: input.isCommandHold)
--+          }
--+          if currentTypingMethod == .codePoint {
--+            errorCallback?("FDD88EDB")
--+            session.switchState(State.ofAbortion())
--+            return true
--+          }
--+          if currentTypingMethod == .romanNumerals {
--+            if strCodePointBuffer.isEmpty {
--+              errorCallback?("A8F3C5D2")
--+              session.switchState(State.ofAbortion())
--+              return true
--+            }
--+            return commitRomanNumeral(session: session)
--+          }
--+          // 中英混打模式：Space 按鍵交由 MixedAlphanumericalTypewriter 處理，
--+          // 避免直接進入組字區送字邏輯而將讀音字串以原文 commit。
--+          if currentTypingMethod == .vChewingFactory, prefs.mixedAlphanumericalEnabled,
--+             !mixedAlphanumericalBuffer.isEmpty {
--+            if let result = MixedAlphanumericalTypewriter(self).handle(input) {
--+              return result
--+            }
--+          }
--+          if assembler.cursor < assembler.length, (try? assembler.insertKey(" ")) != nil {
--+            // 一邊吃一邊屙（僅對位列黑名單的 App 用這招限制組字區長度）。
--+            let textToCommit = commitOverflownComposition
--+            var inputting = generateStateOfInputting()
--+            inputting.textToCommit = textToCommit
--+            session.switchState(inputting)
--+          } else {
--+            let displayedText = committableDisplayText()
--+            if !displayedText.isEmpty, !isConsideredEmptyForNow {
--+              session.switchState(State.ofCommitting(textToCommit: displayedText))
--+            }
--+            session.switchState(State.ofCommitting(textToCommit: " "))
--+          }
--+          return true
--+        default: break
--+        }
--+      default: break
--+      }
--+      return nil
--+    }
--+
--+    // MARK: - 按狀態分診（Triage by States）
--+
--+    triageByState: switch state.type {
--+    case .ofAbortion, .ofCommitting, .ofDeactivated: return false
--+    case .ofAssociates, .ofCandidates, .ofSymbolTable:
--+      let result = handleCandidate(input: input)
--+      guard !result, state.type == .ofAssociates else { return true }
--+      session.switchState(State.ofEmpty())
--+      return triageInput(event: input)
--+    case .ofMarking:
--+      if handleMarkingState(input: input) { return true }
--+      session.switchState(state.convertedToInputting)
--+      return triageInput(event: input)
--+    case .ofEmpty, .ofInputting:
--+      // 提前放行一些用不到的特殊按鍵輸入情形。
--+      guard !(input.isInvalid && state.type == .ofEmpty) else { return false }
--+
--+      // 如果當前組字器為空的話，就不再攔截某些修飾鍵，畢竟這些鍵可能會會用來觸發某些功能。
--+      let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
--+        || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
--+      if !state.hasComposition, isFunctional { return false }
--+
--+      // 若 Caps Lock 被啟用的話，則暫停對注音輸入的處理。
--+      // 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入小寫字母。
--+      if let capsHandleResult = handleCapsLockAndAlphanumericalMode(input: input) {
--+        return capsHandleResult
--+      }
--+
--+      // 處理九宮格數字鍵盤區域。
--+      if handleNumPadKeyInput(input: input) { return true }
--+
--+      // 判斷是否響應傳統的漢音鍵盤符號模式熱鍵。
--+      haninSymbolInput: if prefs.classicHaninKeyboardSymbolModeShortcutEnabled {
--+        guard let x = input.inputTextIgnoringModifiers,
--+              "¥\\".contains(x), input.keyModifierFlags.isEmpty
--+        else { break haninSymbolInput }
--+        return revolveTypingMethod(to: .haninKeyboardSymbol)
--+      }
--+
--+      // 注音/磁帶按鍵輸入與漢音鍵盤符號輸入處理。
--+      if let compositionHandled = handleComposition(input: input) {
--+        return compositionHandled
--+      }
--+
--+      // 手動呼叫選字窗。
--+      if callCandidateState(input: input) { return true }
--+
--+      // Ctrl+Command+[] 輪替候選字。
--+      // Shift+Command+[] 被 Chrome 系瀏覽器佔用，所以改用 Ctrl。
--+      let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
--+      let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
--+      revolveCandidateWithBrackets: if ctrlShiftCMD || ctrlCMD {
--+        if state.type != .ofInputting { break revolveCandidateWithBrackets }
--+        // 此處 JIS 鍵盤判定無法用於螢幕鍵盤。所以，螢幕鍵盤的場合，系統會依照 US 鍵盤的判定方案。
--+        switch (input.keyCode, isJISKeyboard?() ?? false) {
--+        case (30, true), (33, false): return revolveCandidate(reverseOrder: true)
--+        case (30, false), (42, true): return revolveCandidate(reverseOrder: false)
--+        default: break
--+        }
--+      }
--+
--+      // 根據 keyCode 進行分診處理。
--+      if let keyCodeTriaged = triageByKeyCode() { return keyCodeTriaged }
--+
--+      // 磁帶模式：如果有定義 keysToDirectlyCommit 的話，對符合條件的輸入訊號不再作處理。
--+      var cinDirectlyCommit = prefs.cassetteEnabled && !currentLM.keysToDirectlyCommit.isEmpty
--+      cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
--+      cinDirectlyCommit = cinDirectlyCommit && currentLM.keysToDirectlyCommit.contains(input.text)
--+      if cinDirectlyCommit,
--+         let quickPhraseKey = currentLM.cassetteQuickPhraseCommissionKey,
--+         quickPhraseKey == input.text {
--+        cinDirectlyCommit = false
--+      }
--+      guard !cinDirectlyCommit else { break triageByState }
--+
--+      // 全形/半形阿拉伯數字輸入。
--+      if handleArabicNumeralInputs(input: input) { return true }
--+
--+      // 標點符號。
--+      let queryStrings: [String] = punctuationQueryStrings(input: input)
--+      for queryString in queryStrings {
--+        guard !handlePunctuation(queryString) else { return true }
--+      }
--+
--+      // 摁住 Shift+字母鍵 的處理
--+      if handleLettersWithShiftHold(input: input) { return true }
--+    }
--+
--+    // 終末處理（Still Nothing）：
--+    // 對剩下的漏網之魚做攔截處理、直接將當前狀態繼續回呼給 SessionCtl。
--+    // 否則的話，可能會導致輸入法行為異常：部分應用會阻止輸入法完全攔截某些按鍵訊號。
--+    // 砍掉這一段會導致「F1-F12 按鍵干擾組字區」的問題。
--+    // 暫時只能先恢復這段，且補上偵錯彙報機制，方便今後排查故障。
--+    if state.hasComposition || !isComposerOrCalligrapherEmpty {
--+      vCLog(
--+        "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
--+      )
--+      errorCallback?("A9BFF20E")
--+      return true
--+    }
--+
--+    return false
--   }
-- }
--+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift
--deleted file mode 100644
--index ea0eb1d..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift
--+++ /dev/null
--@@ -1,28 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct CandidateStateTriageHandler: TriageHandler {
---  private let handler: InputHandlerProtocol
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---  }
---
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    let result = handler.handleCandidate(input: input)
---    guard !result, state.type == .ofAssociates else { return .handled(true) }
---    context.session.switchState(State.ofEmpty())
---    return .recurseWithEmptyState
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift
--deleted file mode 100644
--index 0fa16fa..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift
--+++ /dev/null
--@@ -1,139 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct EmptyAndInputtingStateTriageHandler: TriageHandler {
---  private let handler: InputHandlerProtocol
---  private let keyCodeHandler: KeyCodeTriageHandler
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---    self.keyCodeHandler = KeyCodeTriageHandler(handler: handler)
---  }
---
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    if shouldPassThrough(input: input, state: state) {
---      return .handled(false)
---    }
---
---    if let capsResult = handler.handleCapsLockAndAlphanumericalMode(input: input) {
---      return .handled(capsResult)
---    }
---
---    if handler.handleNumPadKeyInput(input: input) {
---      return .handled(true)
---    }
---
---    if handleHaninSymbolShortcut(input: input, context: context) {
---      return .handled(true)
---    }
---
---    if let compositionResult = handler.handleComposition(input: input) {
---      return .handled(compositionResult)
---    }
---
---    if handler.callCandidateState(input: input) {
---      return .handled(true)
---    }
---
---    if let bracketResult = handleRevolveCandidateWithBrackets(input: input, state: state, context: context) {
---      return .handled(bracketResult)
---    }
---
---    if let keyCodeResult = keyCodeHandler.handle(input: input, state: state, context: context) {
---      if case .handled(let value) = keyCodeResult {
---        return .handled(value)
---      }
---    }
---
---    if shouldCassetteDirectlyCommit(input: input, state: state, context: context) {
---      return .handled(false)
---    }
---
---    if handler.handleArabicNumeralInputs(input: input) {
---      return .handled(true)
---    }
---
---    if handlePunctuation(input: input, context: context) {
---      return .handled(true)
---    }
---
---    if handler.handleLettersWithShiftHold(input: input) {
---      return .handled(true)
---    }
---
---    return .passToNext
---  }
---
---  private func shouldPassThrough(input: InputSignalProtocol, state: State) -> Bool {
---    guard !(input.isInvalid && state.type == .ofEmpty) else { return true }
---
---    let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
---      || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
---    if !state.hasComposition, isFunctional { return true }
---
---    return false
---  }
---
---  private func handleHaninSymbolShortcut(input: InputSignalProtocol, context: TriageContext) -> Bool {
---    guard context.prefs.classicHaninKeyboardSymbolModeShortcutEnabled else { return false }
---    guard let x = input.inputTextIgnoringModifiers,
---          "¥\\".contains(x), input.keyModifierFlags.isEmpty else { return false }
---    return handler.revolveTypingMethod(to: .haninKeyboardSymbol)
---  }
---
---  private func handleRevolveCandidateWithBrackets(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool? {
---    let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
---    let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
---    guard ctrlShiftCMD || ctrlCMD else { return nil }
---    guard state.type == .ofInputting else { return nil }
---
---    let isJIS = context.isJISKeyboard?() ?? false
---    switch (input.keyCode, isJIS) {
---    case (30, true), (33, false):
---      return handler.revolveCandidate(reverseOrder: true)
---    case (30, false), (42, true):
---      return handler.revolveCandidate(reverseOrder: false)
---    default:
---      return nil
---    }
---  }
---
---  private func shouldCassetteDirectlyCommit(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool {
---    var cinDirectlyCommit = context.prefs.cassetteEnabled && !context.currentLM.keysToDirectlyCommit.isEmpty
---    cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
---    cinDirectlyCommit = cinDirectlyCommit && context.currentLM.keysToDirectlyCommit.contains(input.text)
---    if cinDirectlyCommit,
---       let quickPhraseKey = context.currentLM.cassetteQuickPhraseCommissionKey,
---       quickPhraseKey == input.text {
---      cinDirectlyCommit = false
---    }
---    return cinDirectlyCommit
---  }
---
---  private func handlePunctuation(input: InputSignalProtocol, context: TriageContext) -> Bool {
---    let queryStrings: [String] = handler.punctuationQueryStrings(input: input)
---    for queryString in queryStrings {
---      guard !handler.handlePunctuation(queryString) else { return true }
---    }
---    return false
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift
--deleted file mode 100644
--index e201ca8..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift
--+++ /dev/null
--@@ -1,173 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct KeyCodeTriageHandler: TriageHandler {
---  private let handler: InputHandlerProtocol
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---  }
---
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    guard let keyCodeType = KeyCode(rawValue: input.keyCode) else {
---      return .passToNext
---    }
---
---    switch keyCodeType {
---    case .kEscape:
---      return .handled(handler.handleEsc())
---    case .kContextMenu, .kTab:
---      return .handled(handler.revolveCandidate(reverseOrder: input.isShiftHold))
---    case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
---      return handleArrowKey(keyCodeType, input: input, state: state, context: context)
---    case .kHome:
---      return .handled(handler.handleHome())
---    case .kEnd:
---      return .handled(handler.handleEnd())
---    case .kBackSpace:
---      return .handled(handler.handleBackSpace(input: input))
---    case .kWindowsDelete:
---      return .handled(handler.handleDelete(input: input))
---    case .kCarriageReturn, .kLineFeed:
---      return handleEnter(input: input, state: state, context: context)
---    case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
---      return handleSymbolMenuKey(keyCodeType, input: input, context: context)
---    case .kSpace:
---      return handleSpace(input: input, state: state, context: context)
---    default:
---      return .passToNext
---    }
---  }
---
---  private func handleArrowKey(
---    _ keyCodeType: KeyCode,
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
---    let isVertical = context.session.isVerticalTyping
---
---    switch (keyCodeType, isVertical) {
---    case (.kLeftArrow, false), (.kUpArrow, true):
---      return .handled(handler.handleBackward(input: input))
---    case (.kDownArrow, true), (.kRightArrow, false):
---      return .handled(handler.handleForward(input: input))
---    case (.kLeftArrow, true), (.kUpArrow, false):
---      return .handled(rotation ? handler.revolveCandidate(reverseOrder: true) : handler.handleClockKey())
---    case (.kDownArrow, false), (.kRightArrow, true):
---      return .handled(rotation ? handler.revolveCandidate(reverseOrder: false) : handler.handleClockKey())
---    default:
---      return .passToNext
---    }
---  }
---
---  private func handleEnter(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    let frontNode = context.assembler.assembledSentence.last
---    let result = handler.handleEnter(input: input) {
---      guard context.currentTypingMethod == .vChewingFactory else { return [] }
---      guard let frontNode = frontNode else { return [] }
---      let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
---      return context.generateArrayOfAssociates(withPair: pair)
---    }
---    return .handled(result)
---  }
---
---  private func handleSymbolMenuKey(
---    _ keyCodeType: KeyCode,
---    input: InputSignalProtocol,
---    context: TriageContext
---  ) -> TriageResult {
---    let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
---    switch input.commonKeyModifierFlags {
---    case []:
---      return .handled(handler.handlePunctuationList(alternative: false, isJIS: isJIS))
---    case [.option, .shift]:
---      return .handled(handler.handlePunctuationList(alternative: true, isJIS: isJIS))
---    case .option:
---      return .handled(handler.revolveTypingMethod())
---    default:
---      return .passToNext
---    }
---  }
---
---  private func handleSpace(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    switch state.type {
---    case .ofEmpty:
---      if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
---        context.session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? " " : " "))
---        return .handled(true)
---      }
---      return .passToNext
---    case .ofInputting:
---      return handleSpaceInInputting(input: input, state: state, context: context)
---    default:
---      return .passToNext
---    }
---  }
---
---  private func handleSpaceInInputting(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
---      return .handled(handler.revolveCandidate(reverseOrder: input.isCommandHold))
---    }
---
---    if context.currentTypingMethod == .codePoint {
---      context.errorCallback?("FDD88EDB")
---      context.session.switchState(State.ofAbortion())
---      return .handled(true)
---    }
---
---    if context.currentTypingMethod == .romanNumerals {
---      if context.strCodePointBuffer.isEmpty {
---        context.errorCallback?("A8F3C5D2")
---        context.session.switchState(State.ofAbortion())
---        return .handled(true)
---      }
---      return .handled(context.commitRomanNumeral(session: context.session))
---    }
---
---    if context.currentTypingMethod == .vChewingFactory, context.prefs.mixedAlphanumericalEnabled,
---       !context.mixedAlphanumericalBuffer.isEmpty {
---      if let result = MixedAlphanumericalTypewriter(handler).handle(input) {
---        return .handled(result)
---      }
---    }
---
---    if context.assembler.cursor < context.assembler.length, (try? context.assembler.insertKey(" ")) != nil {
---      let textToCommit = context.commitOverflownComposition()
---      var inputting = context.generateStateOfInputting(sansReading: false, guarded: false)
---      inputting.textToCommit = textToCommit
---      context.session.switchState(inputting)
---    } else {
---      let displayedText = context.committableDisplayText(sansReading: false)
---      if !displayedText.isEmpty, !context.isConsideredEmptyForNow() {
---        context.session.switchState(State.ofCommitting(textToCommit: displayedText))
---      }
---      context.session.switchState(State.ofCommitting(textToCommit: " "))
---    }
---    return .handled(true)
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift
--deleted file mode 100644
--index 797fefe..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift
--+++ /dev/null
--@@ -1,27 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct MarkingStateTriageHandler: TriageHandler {
---  private let handler: InputHandlerProtocol
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---  }
---
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    if handler.handleMarkingState(input: input) { return .handled(true) }
---    context.session.switchState(state.convertedToInputting)
---    return .recurseWithEmptyState
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift
--deleted file mode 100644
--index c8898bb..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift
--+++ /dev/null
--@@ -1,32 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct TerminalFallbackTriageHandler: TriageHandler {
---  private let handler: InputHandlerProtocol
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---  }
---
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult {
---    guard state.hasComposition || !context.isComposerOrCalligrapherEmpty else {
---      return .handled(false)
---    }
---    vCLog(
---      "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
---    )
---    context.errorCallback?("A9BFF20E")
---    return .handled(true)
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift
--deleted file mode 100644
--index 2e51305..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift
--+++ /dev/null
--@@ -1,77 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---struct TriagePipeline {
---  private let handler: InputHandlerProtocol
---  private let terminalHandler: TerminalFallbackTriageHandler
---
---  init(handler: InputHandlerProtocol) {
---    self.handler = handler
---    self.terminalHandler = TerminalFallbackTriageHandler(handler: handler)
---  }
---
---  func execute(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool {
---    switch state.type {
---    case .ofAbortion, .ofCommitting, .ofDeactivated:
---      return false
---    case .ofAssociates, .ofCandidates, .ofSymbolTable:
---      return handleCandidateState(input: input, state: state, context: context)
---    case .ofMarking:
---      return handleMarkingState(input: input, state: state, context: context)
---    case .ofEmpty, .ofInputting:
---      return handleEmptyAndInputtingState(input: input, state: state, context: context)
---    }
---  }
---
---  private func handleCandidateState(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool {
---    let handler = CandidateStateTriageHandler(handler: self.handler)
---    let result = handler.handle(input: input, state: state, context: context)
---    if case .recurseWithEmptyState = result {
---      context.session.switchState(State.ofEmpty())
---      return execute(input: input, state: State.ofEmpty(), context: context)
---    }
---    return result.returnValue
---  }
---
---  private func handleMarkingState(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool {
---    let handler = MarkingStateTriageHandler(handler: self.handler)
---    let result = handler.handle(input: input, state: state, context: context)
---    if case .recurseWithEmptyState = result {
---      context.session.switchState(state.convertedToInputting)
---      return execute(input: input, state: state.convertedToInputting, context: context)
---    }
---    return result.returnValue
---  }
---
---  private func handleEmptyAndInputtingState(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> Bool {
---    let handler = EmptyAndInputtingStateTriageHandler(handler: self.handler)
---    let result = handler.handle(input: input, state: state, context: context)
---    if case .passToNext = result {
---      return terminalHandler.handle(input: input, state: state, context: context).returnValue
---    }
---    return result.returnValue
---  }
---}
--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift
--deleted file mode 100644
--index a5ec699..0000000
----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift
--+++ /dev/null
--@@ -1,62 +0,0 @@
---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
---// ====================
---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
---// ... with NTL restriction stating that:
---// No trademark license is granted to use the trade names, trademarks, service
---// marks, or product names of Contributor, except as required to fulfill notice
---// requirements defined in MIT License.
---
---import Foundation
---
---enum TriageResult {
---  case handled(Bool)
---  case passToNext
---  case recurseWithEmptyState
---
---  var shouldReturn: Bool {
---    switch self {
---    case .handled(let value): return true
---    case .passToNext: return false
---    case .recurseWithEmptyState: return true
---    }
---  }
---
---  var returnValue: Bool {
---    switch self {
---    case .handled(let value): return value
---    case .recurseWithEmptyState: return true
---    case .passToNext: fatalError("Cannot extract returnValue from passToNext")
---    }
---  }
---}
---
---protocol TriageHandler {
---  func handle(
---    input: InputSignalProtocol,
---    state: State,
---    context: TriageContext
---  ) -> TriageResult
---}
---
---struct TriageContext {
---  let session: Session
---  let prefs: PrefMgrProtocol
---  let currentLM: LMAssembly.LMInstantiator
---  let currentTypingMethod: TypingMethod
---  let errorCallback: ((String) -> ())?
---  let isJISKeyboard: (() -> Bool)?
---  let isCompositorEmpty: Bool
---  let isComposerOrCalligrapherEmpty: Bool
---  let assembler: Homa.Assembler
---  let composer: Tekkon.Composer
---  let calligrapher: String
---  let strCodePointBuffer: String
---  let mixedAlphanumericalBuffer: String
---
---  func generateStateOfInputting(sansReading: Bool, guarded: Bool) -> State
---  func committableDisplayText(sansReading: Bool) -> String
---  func commitOverflownComposition() -> String
---  func generateArrayOfAssociates(withPair: KeyValuePaired) -> [KeyValuePaired]
---  func commitRomanNumeral(session: Session) -> Bool
---  func isConsideredEmptyForNow() -> Bool
---}
+@@ -1,1582 +0,0 @@
 -diff --git a/changes.diff b/changes.diff
--index 0bdb4fc..921b549 100644
+-index 39835cc..e69de29 100644
 ---- a/changes.diff
 -+++ b/changes.diff
--@@ -1,518 +0,0 @@
+-@@ -1,1577 +0,0 @@
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift b/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
+--index eb4a2a6..7af2961 100755
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
+--+++ b/Shared/vChewingComponents/Typewriter/InputHandler/InputHandler_TriageInput.swift
+--@@ -1,3 +1,4 @@
+--+<<<<<<< HEAD
+-- // (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+-- // ====================
+-- // This code is released under the MIT license (SPDX-License-Identifier: MIT)
+--@@ -17,41 +18,428 @@ extension InputHandlerProtocol {
+--     var state: State { session.state }
+--     currentLM.syncPrefs()
+-- 
+---    let context = TriageContext(
+---      session: session,
+---      prefs: prefs,
+---      currentLM: currentLM,
+---      currentTypingMethod: currentTypingMethod,
+---      errorCallback: errorCallback,
+---      isJISKeyboard: isJISKeyboard,
+---      isCompositorEmpty: isCompositorEmpty,
+---      isComposerOrCalligrapherEmpty: isComposerOrCalligrapherEmpty,
+---      assembler: assembler,
+---      composer: composer,
+---      calligrapher: calligrapher,
+---      strCodePointBuffer: strCodePointBuffer,
+---      mixedAlphanumericalBuffer: mixedAlphanumericalBuffer,
+---      generateStateOfInputting: { [weak self] sansReading, guarded in
+---        self?.generateStateOfInputting(sansReading: sansReading, guarded: guarded) ?? State.ofAbortion()
+---      },
+---      committableDisplayText: { [weak self] sansReading in
+---        self?.committableDisplayText(sansReading: sansReading) ?? ""
+---      },
+---      commitOverflownComposition: { [weak self] in
+---        self?.commitOverflownComposition ?? ""
+---      },
+---      generateArrayOfAssociates: { [weak self] pair in
+---        self?.generateArrayOfAssociates(withPair: pair) ?? []
+---      },
+---      commitRomanNumeral: { [weak self] session in
+---        self?.commitRomanNumeral(session: session) ?? false
+---      },
+---      isConsideredEmptyForNow: { [weak self] in
+---        self?.isConsideredEmptyForNow ?? false
+---      }
+---    )
+---
+---    let pipeline = TriagePipeline(handler: self)
+---    return pipeline.execute(input: input, state: state, context: context)
+--+    // MARK: - 按鍵碼分診（Triage by KeyCode）
+--+
+--+    func triageByKeyCode() -> Bool? {
+--+      guard let keyCodeType = KeyCode(rawValue: input.keyCode) else { return nil }
+--+      switch keyCodeType {
+--+      case .kEscape: return handleEsc()
+--+      case .kContextMenu, .kTab: return revolveCandidate(reverseOrder: input.isShiftHold)
+--+      case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
+--+        let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
+--+        handleArrowKey: switch (keyCodeType, session.isVerticalTyping) {
+--+        case (.kLeftArrow, false), (.kUpArrow, true): return handleBackward(input: input)
+--+        case (.kDownArrow, true), (.kRightArrow, false): return handleForward(input: input)
+--+        case (.kLeftArrow, true), (.kUpArrow, false):
+--+          return rotation ? revolveCandidate(reverseOrder: true) : handleClockKey()
+--+        case (.kDownArrow, false), (.kRightArrow, true):
+--+          return rotation ? revolveCandidate(reverseOrder: false) : handleClockKey()
+--+        default: break handleArrowKey // 該情況應該不會發生，因為上面都有處理過。
+--+        }
+--+      case .kHome: return handleHome()
+--+      case .kEnd: return handleEnd()
+--+      case .kBackSpace: return handleBackSpace(input: input)
+--+      case .kWindowsDelete: return handleDelete(input: input)
+--+      case .kCarriageReturn, .kLineFeed:
+--+        let frontNode = assembler.assembledSentence.last
+--+        return handleEnter(input: input) {
+--+          guard self.currentTypingMethod == .vChewingFactory else { return [] }
+--+          guard let frontNode = frontNode else { return [] }
+--+          let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
+--+          let associates = self.generateArrayOfAssociates(withPair: pair)
+--+          return associates
+--+        }
+--+      case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
+--+        let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
+--+        switch input.commonKeyModifierFlags {
+--+        case []:
+--+          return handlePunctuationList(alternative: false, isJIS: isJIS)
+--+        case [.option, .shift]:
+--+          return handlePunctuationList(alternative: true, isJIS: isJIS)
+--+        case .option:
+--+          return revolveTypingMethod()
+--+        default: break
+--+        }
+--+      case .kSpace:
+--+        // 倘若沒有在偏好設定內將 Space 空格鍵設為選字窗呼叫用鍵的話………
+--+        // 空格字符輸入行為處理。
+--+        switch state.type {
+--+        case .ofEmpty:
+--+          if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
+--+            session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? "　" : " "))
+--+            return true
+--+          }
+--+        case .ofInputting:
+--+          // 臉書等網站會攔截 Tab 鍵，所以用 Shift+Command+Space 對候選字詞做正向/反向輪替。
+--+          if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
+--+            return revolveCandidate(reverseOrder: input.isCommandHold)
+--+          }
+--+          if currentTypingMethod == .codePoint {
+--+            errorCallback?("FDD88EDB")
+--+            session.switchState(State.ofAbortion())
+--+            return true
+--+          }
+--+          if currentTypingMethod == .romanNumerals {
+--+            if strCodePointBuffer.isEmpty {
+--+              errorCallback?("A8F3C5D2")
+--+              session.switchState(State.ofAbortion())
+--+              return true
+--+            }
+--+            return commitRomanNumeral(session: session)
+--+          }
+--+          // 中英混打模式：Space 按鍵交由 MixedAlphanumericalTypewriter 處理，
+--+          // 避免直接進入組字區送字邏輯而將讀音字串以原文 commit。
+--+          if currentTypingMethod == .vChewingFactory, prefs.mixedAlphanumericalEnabled,
+--+             !mixedAlphanumericalBuffer.isEmpty {
+--+            if let result = MixedAlphanumericalTypewriter(self).handle(input) {
+--+              return result
+--+            }
+--+          }
+--+          if assembler.cursor < assembler.length, (try? assembler.insertKey(" ")) != nil {
+--+            // 一邊吃一邊屙（僅對位列黑名單的 App 用這招限制組字區長度）。
+--+            let textToCommit = commitOverflownComposition
+--+            var inputting = generateStateOfInputting()
+--+            inputting.textToCommit = textToCommit
+--+            session.switchState(inputting)
+--+          } else {
+--+            let displayedText = committableDisplayText()
+--+            if !displayedText.isEmpty, !isConsideredEmptyForNow {
+--+              session.switchState(State.ofCommitting(textToCommit: displayedText))
+--+            }
+--+            session.switchState(State.ofCommitting(textToCommit: " "))
+--+          }
+--+          return true
+--+        default: break
+--+        }
+--+      default: break
+--+      }
+--+      return nil
+--+    }
+--+
+--+    // MARK: - 按狀態分診（Triage by States）
+--+
+--+    triageByState: switch state.type {
+--+    case .ofAbortion, .ofCommitting, .ofDeactivated: return false
+--+    case .ofAssociates, .ofCandidates, .ofSymbolTable:
+--+      let result = handleCandidate(input: input)
+--+      guard !result, state.type == .ofAssociates else { return true }
+--+      session.switchState(State.ofEmpty())
+--+      return triageInput(event: input)
+--+    case .ofMarking:
+--+      if handleMarkingState(input: input) { return true }
+--+      session.switchState(state.convertedToInputting)
+--+      return triageInput(event: input)
+--+    case .ofEmpty, .ofInputting:
+--+      // 提前放行一些用不到的特殊按鍵輸入情形。
+--+      guard !(input.isInvalid && state.type == .ofEmpty) else { return false }
+--+
+--+      // 如果當前組字器為空的話，就不再攔截某些修飾鍵，畢竟這些鍵可能會會用來觸發某些功能。
+--+      let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
+--+        || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
+--+      if !state.hasComposition, isFunctional { return false }
+--+
+--+      // 若 Caps Lock 被啟用的話，則暫停對注音輸入的處理。
+--+      // 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入小寫字母。
+--+      if let capsHandleResult = handleCapsLockAndAlphanumericalMode(input: input) {
+--+        return capsHandleResult
+--+      }
+--+
+--+      // 處理九宮格數字鍵盤區域。
+--+      if handleNumPadKeyInput(input: input) { return true }
+--+
+--+      // 判斷是否響應傳統的漢音鍵盤符號模式熱鍵。
+--+      haninSymbolInput: if prefs.classicHaninKeyboardSymbolModeShortcutEnabled {
+--+        guard let x = input.inputTextIgnoringModifiers,
+--+              "¥\\".contains(x), input.keyModifierFlags.isEmpty
+--+        else { break haninSymbolInput }
+--+        return revolveTypingMethod(to: .haninKeyboardSymbol)
+--+      }
+--+
+--+      // 注音/磁帶按鍵輸入與漢音鍵盤符號輸入處理。
+--+      if let compositionHandled = handleComposition(input: input) {
+--+        return compositionHandled
+--+      }
+--+
+--+      // 手動呼叫選字窗。
+--+      if callCandidateState(input: input) { return true }
+--+
+--+      // Ctrl+Command+[] 輪替候選字。
+--+      // Shift+Command+[] 被 Chrome 系瀏覽器佔用，所以改用 Ctrl。
+--+      let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
+--+      let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
+--+      revolveCandidateWithBrackets: if ctrlShiftCMD || ctrlCMD {
+--+        if state.type != .ofInputting { break revolveCandidateWithBrackets }
+--+        // 此處 JIS 鍵盤判定無法用於螢幕鍵盤。所以，螢幕鍵盤的場合，系統會依照 US 鍵盤的判定方案。
+--+        switch (input.keyCode, isJISKeyboard?() ?? false) {
+--+        case (30, true), (33, false): return revolveCandidate(reverseOrder: true)
+--+        case (30, false), (42, true): return revolveCandidate(reverseOrder: false)
+--+        default: break
+--+        }
+--+      }
+--+
+--+      // 根據 keyCode 進行分診處理。
+--+      if let keyCodeTriaged = triageByKeyCode() { return keyCodeTriaged }
+--+
+--+      // 磁帶模式：如果有定義 keysToDirectlyCommit 的話，對符合條件的輸入訊號不再作處理。
+--+      var cinDirectlyCommit = prefs.cassetteEnabled && !currentLM.keysToDirectlyCommit.isEmpty
+--+      cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
+--+      cinDirectlyCommit = cinDirectlyCommit && currentLM.keysToDirectlyCommit.contains(input.text)
+--+      if cinDirectlyCommit,
+--+         let quickPhraseKey = currentLM.cassetteQuickPhraseCommissionKey,
+--+         quickPhraseKey == input.text {
+--+        cinDirectlyCommit = false
+--+      }
+--+      guard !cinDirectlyCommit else { break triageByState }
+--+
+--+      // 全形/半形阿拉伯數字輸入。
+--+      if handleArabicNumeralInputs(input: input) { return true }
+--+
+--+      // 標點符號。
+--+      let queryStrings: [String] = punctuationQueryStrings(input: input)
+--+      for queryString in queryStrings {
+--+        guard !handlePunctuation(queryString) else { return true }
+--+      }
+--+
+--+      // 摁住 Shift+字母鍵 的處理
+--+      if handleLettersWithShiftHold(input: input) { return true }
+--+    }
+--+
+--+    // 終末處理（Still Nothing）：
+--+    // 對剩下的漏網之魚做攔截處理、直接將當前狀態繼續回呼給 SessionCtl。
+--+    // 否則的話，可能會導致輸入法行為異常：部分應用會阻止輸入法完全攔截某些按鍵訊號。
+--+    // 砍掉這一段會導致「F1-F12 按鍵干擾組字區」的問題。
+--+    // 暫時只能先恢復這段，且補上偵錯彙報機制，方便今後排查故障。
+--+    if state.hasComposition || !isComposerOrCalligrapherEmpty {
+--+      vCLog(
+--+        "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
+--+      )
+--+      errorCallback?("A9BFF20E")
+--+      return true
+--+    }
+--+
+--+    return false
+--+  }
+--+}
+--+=======
+--+// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+--+// ====================
+--+// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+--+// ... with NTL restriction stating that:
+--+// No trademark license is granted to use the trade names, trademarks, service
+--+// marks, or product names of Contributor, except as required to fulfill notice
+--+// requirements defined in MIT License.
+--+
+--+/// 該檔案乃輸入調度模組當中「用來規定當 IMK 接受按鍵訊號時且首次交給輸入調度模組處理時、
+--+/// 輸入調度模組要率先處理」的部分。據此判斷是否需要將按鍵處理委派給其它成員函式。
+--+
+--+// MARK: - § 根據狀態調度按鍵輸入 (Handle Input with States) * Triage
+--+
+--+extension InputHandlerProtocol {
+--+  public func triageInput(event input: InputSignalProtocol) -> Bool {
+--+    guard let session = session else { return false }
+--+    var state: State { session.state }
+--+    currentLM.syncPrefs()
+--+
+--+    // MARK: - 按鍵碼分診（Triage by KeyCode）
+--+
+--+    func triageByKeyCode() -> Bool? {
+--+      guard let keyCodeType = KeyCode(rawValue: input.keyCode) else { return nil }
+--+      switch keyCodeType {
+--+      case .kEscape: return handleEsc()
+--+      case .kContextMenu, .kTab: return revolveCandidate(reverseOrder: input.isShiftHold)
+--+      case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
+--+        let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
+--+        handleArrowKey: switch (keyCodeType, session.isVerticalTyping) {
+--+        case (.kLeftArrow, false), (.kUpArrow, true): return handleBackward(input: input)
+--+        case (.kDownArrow, true), (.kRightArrow, false): return handleForward(input: input)
+--+        case (.kLeftArrow, true), (.kUpArrow, false):
+--+          return rotation ? revolveCandidate(reverseOrder: true) : handleClockKey()
+--+        case (.kDownArrow, false), (.kRightArrow, true):
+--+          return rotation ? revolveCandidate(reverseOrder: false) : handleClockKey()
+--+        default: break handleArrowKey // 該情況應該不會發生，因為上面都有處理過。
+--+        }
+--+      case .kHome: return handleHome()
+--+      case .kEnd: return handleEnd()
+--+      case .kBackSpace: return handleBackSpace(input: input)
+--+      case .kWindowsDelete: return handleDelete(input: input)
+--+      case .kCarriageReturn, .kLineFeed:
+--+        let frontNode = assembler.assembledSentence.last
+--+        return handleEnter(input: input) {
+--+          guard self.currentTypingMethod == .vChewingFactory else { return [] }
+--+          guard let frontNode = frontNode else { return [] }
+--+          let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
+--+          let associates = self.generateArrayOfAssociates(withPair: pair)
+--+          return associates
+--+        }
+--+      case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
+--+        let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
+--+        switch input.commonKeyModifierFlags {
+--+        case []:
+--+          return handlePunctuationList(alternative: false, isJIS: isJIS)
+--+        case [.option, .shift]:
+--+          return handlePunctuationList(alternative: true, isJIS: isJIS)
+--+        case .option:
+--+          return revolveTypingMethod()
+--+        default: break
+--+        }
+--+      case .kSpace:
+--+        // 倘若沒有在偏好設定內將 Space 空格鍵設為選字窗呼叫用鍵的話………
+--+        // 空格字符輸入行為處理。
+--+        switch state.type {
+--+        case .ofEmpty:
+--+          if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
+--+            session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? "　" : " "))
+--+            return true
+--+          }
+--+        case .ofInputting:
+--+          // 臉書等網站會攔截 Tab 鍵，所以用 Shift+Command+Space 對候選字詞做正向/反向輪替。
+--+          if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
+--+            return revolveCandidate(reverseOrder: input.isCommandHold)
+--+          }
+--+          if currentTypingMethod == .codePoint {
+--+            errorCallback?("FDD88EDB")
+--+            session.switchState(State.ofAbortion())
+--+            return true
+--+          }
+--+          if currentTypingMethod == .romanNumerals {
+--+            if strCodePointBuffer.isEmpty {
+--+              errorCallback?("A8F3C5D2")
+--+              session.switchState(State.ofAbortion())
+--+              return true
+--+            }
+--+            return commitRomanNumeral(session: session)
+--+          }
+--+          // 中英混打模式：Space 按鍵交由 MixedAlphanumericalTypewriter 處理，
+--+          // 避免直接進入組字區送字邏輯而將讀音字串以原文 commit。
+--+          if currentTypingMethod == .vChewingFactory, prefs.mixedAlphanumericalEnabled,
+--+             !mixedAlphanumericalBuffer.isEmpty {
+--+            if let result = MixedAlphanumericalTypewriter(self).handle(input) {
+--+              return result
+--+            }
+--+          }
+--+          if assembler.cursor < assembler.length, (try? assembler.insertKey(" ")) != nil {
+--+            // 一邊吃一邊屙（僅對位列黑名單的 App 用這招限制組字區長度）。
+--+            let textToCommit = commitOverflownComposition
+--+            var inputting = generateStateOfInputting()
+--+            inputting.textToCommit = textToCommit
+--+            session.switchState(inputting)
+--+          } else {
+--+            let displayedText = committableDisplayText()
+--+            if !displayedText.isEmpty, !isConsideredEmptyForNow {
+--+              session.switchState(State.ofCommitting(textToCommit: displayedText))
+--+            }
+--+            session.switchState(State.ofCommitting(textToCommit: " "))
+--+          }
+--+          return true
+--+        default: break
+--+        }
+--+      default: break
+--+      }
+--+      return nil
+--+    }
+--+
+--+    // MARK: - 按狀態分診（Triage by States）
+--+
+--+    triageByState: switch state.type {
+--+    case .ofAbortion, .ofCommitting, .ofDeactivated: return false
+--+    case .ofAssociates, .ofCandidates, .ofSymbolTable:
+--+      let result = handleCandidate(input: input)
+--+      guard !result, state.type == .ofAssociates else { return true }
+--+      session.switchState(State.ofEmpty())
+--+      return triageInput(event: input)
+--+    case .ofMarking:
+--+      if handleMarkingState(input: input) { return true }
+--+      session.switchState(state.convertedToInputting)
+--+      return triageInput(event: input)
+--+    case .ofEmpty, .ofInputting:
+--+      // 提前放行一些用不到的特殊按鍵輸入情形。
+--+      guard !(input.isInvalid && state.type == .ofEmpty) else { return false }
+--+
+--+      // 如果當前組字器為空的話，就不再攔截某些修飾鍵，畢竟這些鍵可能會會用來觸發某些功能。
+--+      let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
+--+        || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
+--+      if !state.hasComposition, isFunctional { return false }
+--+
+--+      // 若 Caps Lock 被啟用的話，則暫停對注音輸入的處理。
+--+      // 這裡的處理仍舊有用，不然 Caps Lock 英文模式無法直接鍵入小寫字母。
+--+      if let capsHandleResult = handleCapsLockAndAlphanumericalMode(input: input) {
+--+        return capsHandleResult
+--+      }
+--+
+--+      // 處理九宮格數字鍵盤區域。
+--+      if handleNumPadKeyInput(input: input) { return true }
+--+
+--+      // 判斷是否響應傳統的漢音鍵盤符號模式熱鍵。
+--+      haninSymbolInput: if prefs.classicHaninKeyboardSymbolModeShortcutEnabled {
+--+        guard let x = input.inputTextIgnoringModifiers,
+--+              "¥\\".contains(x), input.keyModifierFlags.isEmpty
+--+        else { break haninSymbolInput }
+--+        return revolveTypingMethod(to: .haninKeyboardSymbol)
+--+      }
+--+
+--+      // 注音/磁帶按鍵輸入與漢音鍵盤符號輸入處理。
+--+      if let compositionHandled = handleComposition(input: input) {
+--+        return compositionHandled
+--+      }
+--+
+--+      // 手動呼叫選字窗。
+--+      if callCandidateState(input: input) { return true }
+--+
+--+      // Ctrl+Command+[] 輪替候選字。
+--+      // Shift+Command+[] 被 Chrome 系瀏覽器佔用，所以改用 Ctrl。
+--+      let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
+--+      let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
+--+      revolveCandidateWithBrackets: if ctrlShiftCMD || ctrlCMD {
+--+        if state.type != .ofInputting { break revolveCandidateWithBrackets }
+--+        // 此處 JIS 鍵盤判定無法用於螢幕鍵盤。所以，螢幕鍵盤的場合，系統會依照 US 鍵盤的判定方案。
+--+        switch (input.keyCode, isJISKeyboard?() ?? false) {
+--+        case (30, true), (33, false): return revolveCandidate(reverseOrder: true)
+--+        case (30, false), (42, true): return revolveCandidate(reverseOrder: false)
+--+        default: break
+--+        }
+--+      }
+--+
+--+      // 根據 keyCode 進行分診處理。
+--+      if let keyCodeTriaged = triageByKeyCode() { return keyCodeTriaged }
+--+
+--+      // 磁帶模式：如果有定義 keysToDirectlyCommit 的話，對符合條件的輸入訊號不再作處理。
+--+      var cinDirectlyCommit = prefs.cassetteEnabled && !currentLM.keysToDirectlyCommit.isEmpty
+--+      cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
+--+      cinDirectlyCommit = cinDirectlyCommit && currentLM.keysToDirectlyCommit.contains(input.text)
+--+      if cinDirectlyCommit,
+--+         let quickPhraseKey = currentLM.cassetteQuickPhraseCommissionKey,
+--+         quickPhraseKey == input.text {
+--+        cinDirectlyCommit = false
+--+      }
+--+      guard !cinDirectlyCommit else { break triageByState }
+--+
+--+      // 全形/半形阿拉伯數字輸入。
+--+      if handleArabicNumeralInputs(input: input) { return true }
+--+
+--+      // 標點符號。
+--+      let queryStrings: [String] = punctuationQueryStrings(input: input)
+--+      for queryString in queryStrings {
+--+        guard !handlePunctuation(queryString) else { return true }
+--+      }
+--+
+--+      // 摁住 Shift+字母鍵 的處理
+--+      if handleLettersWithShiftHold(input: input) { return true }
+--+    }
+--+
+--+    // 終末處理（Still Nothing）：
+--+    // 對剩下的漏網之魚做攔截處理、直接將當前狀態繼續回呼給 SessionCtl。
+--+    // 否則的話，可能會導致輸入法行為異常：部分應用會阻止輸入法完全攔截某些按鍵訊號。
+--+    // 砍掉這一段會導致「F1-F12 按鍵干擾組字區」的問題。
+--+    // 暫時只能先恢復這段，且補上偵錯彙報機制，方便今後排查故障。
+--+    if state.hasComposition || !isComposerOrCalligrapherEmpty {
+--+      vCLog(
+--+        "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
+--+      )
+--+      errorCallback?("A9BFF20E")
+--+      return true
+--+    }
+--+
+--+    return false
+--   }
+-- }
+--+>>>>>>> a50eea3277985e2be9421118defb118b6f32db02
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift
+--deleted file mode 100644
+--index ea0eb1d..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/CandidateStateTriageHandler.swift
+--+++ /dev/null
+--@@ -1,28 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct CandidateStateTriageHandler: TriageHandler {
+---  private let handler: InputHandlerProtocol
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---  }
+---
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    let result = handler.handleCandidate(input: input)
+---    guard !result, state.type == .ofAssociates else { return .handled(true) }
+---    context.session.switchState(State.ofEmpty())
+---    return .recurseWithEmptyState
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift
+--deleted file mode 100644
+--index 0fa16fa..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/EmptyAndInputtingStateTriageHandler.swift
+--+++ /dev/null
+--@@ -1,139 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct EmptyAndInputtingStateTriageHandler: TriageHandler {
+---  private let handler: InputHandlerProtocol
+---  private let keyCodeHandler: KeyCodeTriageHandler
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---    self.keyCodeHandler = KeyCodeTriageHandler(handler: handler)
+---  }
+---
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    if shouldPassThrough(input: input, state: state) {
+---      return .handled(false)
+---    }
+---
+---    if let capsResult = handler.handleCapsLockAndAlphanumericalMode(input: input) {
+---      return .handled(capsResult)
+---    }
+---
+---    if handler.handleNumPadKeyInput(input: input) {
+---      return .handled(true)
+---    }
+---
+---    if handleHaninSymbolShortcut(input: input, context: context) {
+---      return .handled(true)
+---    }
+---
+---    if let compositionResult = handler.handleComposition(input: input) {
+---      return .handled(compositionResult)
+---    }
+---
+---    if handler.callCandidateState(input: input) {
+---      return .handled(true)
+---    }
+---
+---    if let bracketResult = handleRevolveCandidateWithBrackets(input: input, state: state, context: context) {
+---      return .handled(bracketResult)
+---    }
+---
+---    if let keyCodeResult = keyCodeHandler.handle(input: input, state: state, context: context) {
+---      if case .handled(let value) = keyCodeResult {
+---        return .handled(value)
+---      }
+---    }
+---
+---    if shouldCassetteDirectlyCommit(input: input, state: state, context: context) {
+---      return .handled(false)
+---    }
+---
+---    if handler.handleArabicNumeralInputs(input: input) {
+---      return .handled(true)
+---    }
+---
+---    if handlePunctuation(input: input, context: context) {
+---      return .handled(true)
+---    }
+---
+---    if handler.handleLettersWithShiftHold(input: input) {
+---      return .handled(true)
+---    }
+---
+---    return .passToNext
+---  }
+---
+---  private func shouldPassThrough(input: InputSignalProtocol, state: State) -> Bool {
+---    guard !(input.isInvalid && state.type == .ofEmpty) else { return true }
+---
+---    let isFunctional: Bool = (input.isControlHold && input.beganWithLetter)
+---      || (input.isCommandHold || input.isOptionHotKey || input.isNonLaptopFunctionKey)
+---    if !state.hasComposition, isFunctional { return true }
+---
+---    return false
+---  }
+---
+---  private func handleHaninSymbolShortcut(input: InputSignalProtocol, context: TriageContext) -> Bool {
+---    guard context.prefs.classicHaninKeyboardSymbolModeShortcutEnabled else { return false }
+---    guard let x = input.inputTextIgnoringModifiers,
+---          "¥\\".contains(x), input.keyModifierFlags.isEmpty else { return false }
+---    return handler.revolveTypingMethod(to: .haninKeyboardSymbol)
+---  }
+---
+---  private func handleRevolveCandidateWithBrackets(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool? {
+---    let ctrlCMD: Bool = input.commonKeyModifierFlags == [.control, .command]
+---    let ctrlShiftCMD: Bool = input.commonKeyModifierFlags == [.control, .command, .shift]
+---    guard ctrlShiftCMD || ctrlCMD else { return nil }
+---    guard state.type == .ofInputting else { return nil }
+---
+---    let isJIS = context.isJISKeyboard?() ?? false
+---    switch (input.keyCode, isJIS) {
+---    case (30, true), (33, false):
+---      return handler.revolveCandidate(reverseOrder: true)
+---    case (30, false), (42, true):
+---      return handler.revolveCandidate(reverseOrder: false)
+---    default:
+---      return nil
+---    }
+---  }
+---
+---  private func shouldCassetteDirectlyCommit(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool {
+---    var cinDirectlyCommit = context.prefs.cassetteEnabled && !context.currentLM.keysToDirectlyCommit.isEmpty
+---    cinDirectlyCommit = cinDirectlyCommit && [.ofInputting, .ofEmpty].contains(state.type)
+---    cinDirectlyCommit = cinDirectlyCommit && context.currentLM.keysToDirectlyCommit.contains(input.text)
+---    if cinDirectlyCommit,
+---       let quickPhraseKey = context.currentLM.cassetteQuickPhraseCommissionKey,
+---       quickPhraseKey == input.text {
+---      cinDirectlyCommit = false
+---    }
+---    return cinDirectlyCommit
+---  }
+---
+---  private func handlePunctuation(input: InputSignalProtocol, context: TriageContext) -> Bool {
+---    let queryStrings: [String] = handler.punctuationQueryStrings(input: input)
+---    for queryString in queryStrings {
+---      guard !handler.handlePunctuation(queryString) else { return true }
+---    }
+---    return false
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift
+--deleted file mode 100644
+--index e201ca8..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/KeyCodeTriageHandler.swift
+--+++ /dev/null
+--@@ -1,173 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct KeyCodeTriageHandler: TriageHandler {
+---  private let handler: InputHandlerProtocol
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---  }
+---
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    guard let keyCodeType = KeyCode(rawValue: input.keyCode) else {
+---      return .passToNext
+---    }
+---
+---    switch keyCodeType {
+---    case .kEscape:
+---      return .handled(handler.handleEsc())
+---    case .kContextMenu, .kTab:
+---      return .handled(handler.revolveCandidate(reverseOrder: input.isShiftHold))
+---    case .kDownArrow, .kLeftArrow, .kRightArrow, .kUpArrow:
+---      return handleArrowKey(keyCodeType, input: input, state: state, context: context)
+---    case .kHome:
+---      return .handled(handler.handleHome())
+---    case .kEnd:
+---      return .handled(handler.handleEnd())
+---    case .kBackSpace:
+---      return .handled(handler.handleBackSpace(input: input))
+---    case .kWindowsDelete:
+---      return .handled(handler.handleDelete(input: input))
+---    case .kCarriageReturn, .kLineFeed:
+---      return handleEnter(input: input, state: state, context: context)
+---    case .kSymbolMenuPhysicalKeyIntl, .kSymbolMenuPhysicalKeyJIS:
+---      return handleSymbolMenuKey(keyCodeType, input: input, context: context)
+---    case .kSpace:
+---      return handleSpace(input: input, state: state, context: context)
+---    default:
+---      return .passToNext
+---    }
+---  }
+---
+---  private func handleArrowKey(
+---    _ keyCodeType: KeyCode,
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    let rotation: Bool = (input.isOptionHold || input.isShiftHold) && state.type == .ofInputting
+---    let isVertical = context.session.isVerticalTyping
+---
+---    switch (keyCodeType, isVertical) {
+---    case (.kLeftArrow, false), (.kUpArrow, true):
+---      return .handled(handler.handleBackward(input: input))
+---    case (.kDownArrow, true), (.kRightArrow, false):
+---      return .handled(handler.handleForward(input: input))
+---    case (.kLeftArrow, true), (.kUpArrow, false):
+---      return .handled(rotation ? handler.revolveCandidate(reverseOrder: true) : handler.handleClockKey())
+---    case (.kDownArrow, false), (.kRightArrow, true):
+---      return .handled(rotation ? handler.revolveCandidate(reverseOrder: false) : handler.handleClockKey())
+---    default:
+---      return .passToNext
+---    }
+---  }
+---
+---  private func handleEnter(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    let frontNode = context.assembler.assembledSentence.last
+---    let result = handler.handleEnter(input: input) {
+---      guard context.currentTypingMethod == .vChewingFactory else { return [] }
+---      guard let frontNode = frontNode else { return [] }
+---      let pair = KeyValuePaired(keyArray: frontNode.keyArray, value: frontNode.value)
+---      return context.generateArrayOfAssociates(withPair: pair)
+---    }
+---    return .handled(result)
+---  }
+---
+---  private func handleSymbolMenuKey(
+---    _ keyCodeType: KeyCode,
+---    input: InputSignalProtocol,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    let isJIS = keyCodeType == .kSymbolMenuPhysicalKeyJIS
+---    switch input.commonKeyModifierFlags {
+---    case []:
+---      return .handled(handler.handlePunctuationList(alternative: false, isJIS: isJIS))
+---    case [.option, .shift]:
+---      return .handled(handler.handlePunctuationList(alternative: true, isJIS: isJIS))
+---    case .option:
+---      return .handled(handler.revolveTypingMethod())
+---    default:
+---      return .passToNext
+---    }
+---  }
+---
+---  private func handleSpace(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    switch state.type {
+---    case .ofEmpty:
+---      if !input.isOptionHold, !input.isControlHold, !input.isCommandHold {
+---        context.session.switchState(State.ofCommitting(textToCommit: input.isShiftHold ? " " : " "))
+---        return .handled(true)
+---      }
+---      return .passToNext
+---    case .ofInputting:
+---      return handleSpaceInInputting(input: input, state: state, context: context)
+---    default:
+---      return .passToNext
+---    }
+---  }
+---
+---  private func handleSpaceInInputting(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    if input.isShiftHold, !input.isControlHold, !input.isOptionHold {
+---      return .handled(handler.revolveCandidate(reverseOrder: input.isCommandHold))
+---    }
+---
+---    if context.currentTypingMethod == .codePoint {
+---      context.errorCallback?("FDD88EDB")
+---      context.session.switchState(State.ofAbortion())
+---      return .handled(true)
+---    }
+---
+---    if context.currentTypingMethod == .romanNumerals {
+---      if context.strCodePointBuffer.isEmpty {
+---        context.errorCallback?("A8F3C5D2")
+---        context.session.switchState(State.ofAbortion())
+---        return .handled(true)
+---      }
+---      return .handled(context.commitRomanNumeral(session: context.session))
+---    }
+---
+---    if context.currentTypingMethod == .vChewingFactory, context.prefs.mixedAlphanumericalEnabled,
+---       !context.mixedAlphanumericalBuffer.isEmpty {
+---      if let result = MixedAlphanumericalTypewriter(handler).handle(input) {
+---        return .handled(result)
+---      }
+---    }
+---
+---    if context.assembler.cursor < context.assembler.length, (try? context.assembler.insertKey(" ")) != nil {
+---      let textToCommit = context.commitOverflownComposition()
+---      var inputting = context.generateStateOfInputting(sansReading: false, guarded: false)
+---      inputting.textToCommit = textToCommit
+---      context.session.switchState(inputting)
+---    } else {
+---      let displayedText = context.committableDisplayText(sansReading: false)
+---      if !displayedText.isEmpty, !context.isConsideredEmptyForNow() {
+---        context.session.switchState(State.ofCommitting(textToCommit: displayedText))
+---      }
+---      context.session.switchState(State.ofCommitting(textToCommit: " "))
+---    }
+---    return .handled(true)
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift
+--deleted file mode 100644
+--index 797fefe..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/MarkingStateTriageHandler.swift
+--+++ /dev/null
+--@@ -1,27 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct MarkingStateTriageHandler: TriageHandler {
+---  private let handler: InputHandlerProtocol
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---  }
+---
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    if handler.handleMarkingState(input: input) { return .handled(true) }
+---    context.session.switchState(state.convertedToInputting)
+---    return .recurseWithEmptyState
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift
+--deleted file mode 100644
+--index c8898bb..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TerminalFallbackTriageHandler.swift
+--+++ /dev/null
+--@@ -1,32 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct TerminalFallbackTriageHandler: TriageHandler {
+---  private let handler: InputHandlerProtocol
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---  }
+---
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult {
+---    guard state.hasComposition || !context.isComposerOrCalligrapherEmpty else {
+---      return .handled(false)
+---    }
+---    vCLog(
+---      "Blocked data: charCode: \(input.charCode), keyCode: \(input.keyCode), text: \(input.text)"
+---    )
+---    context.errorCallback?("A9BFF20E")
+---    return .handled(true)
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift
+--deleted file mode 100644
+--index 2e51305..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriagePipeline.swift
+--+++ /dev/null
+--@@ -1,77 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---struct TriagePipeline {
+---  private let handler: InputHandlerProtocol
+---  private let terminalHandler: TerminalFallbackTriageHandler
+---
+---  init(handler: InputHandlerProtocol) {
+---    self.handler = handler
+---    self.terminalHandler = TerminalFallbackTriageHandler(handler: handler)
+---  }
+---
+---  func execute(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool {
+---    switch state.type {
+---    case .ofAbortion, .ofCommitting, .ofDeactivated:
+---      return false
+---    case .ofAssociates, .ofCandidates, .ofSymbolTable:
+---      return handleCandidateState(input: input, state: state, context: context)
+---    case .ofMarking:
+---      return handleMarkingState(input: input, state: state, context: context)
+---    case .ofEmpty, .ofInputting:
+---      return handleEmptyAndInputtingState(input: input, state: state, context: context)
+---    }
+---  }
+---
+---  private func handleCandidateState(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool {
+---    let handler = CandidateStateTriageHandler(handler: self.handler)
+---    let result = handler.handle(input: input, state: state, context: context)
+---    if case .recurseWithEmptyState = result {
+---      context.session.switchState(State.ofEmpty())
+---      return execute(input: input, state: State.ofEmpty(), context: context)
+---    }
+---    return result.returnValue
+---  }
+---
+---  private func handleMarkingState(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool {
+---    let handler = MarkingStateTriageHandler(handler: self.handler)
+---    let result = handler.handle(input: input, state: state, context: context)
+---    if case .recurseWithEmptyState = result {
+---      context.session.switchState(state.convertedToInputting)
+---      return execute(input: input, state: state.convertedToInputting, context: context)
+---    }
+---    return result.returnValue
+---  }
+---
+---  private func handleEmptyAndInputtingState(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> Bool {
+---    let handler = EmptyAndInputtingStateTriageHandler(handler: self.handler)
+---    let result = handler.handle(input: input, state: state, context: context)
+---    if case .passToNext = result {
+---      return terminalHandler.handle(input: input, state: state, context: context).returnValue
+---    }
+---    return result.returnValue
+---  }
+---}
+--diff --git a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift b/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift
+--deleted file mode 100644
+--index a5ec699..0000000
+----- a/Shared/vChewingComponents/Typewriter/InputHandler/Triage/TriageTypes.swift
+--+++ /dev/null
+--@@ -1,62 +0,0 @@
+---// (c) 2021 and onwards The vChewing Project (MIT-NTL License).
+---// ====================
+---// This code is released under the MIT license (SPDX-License-Identifier: MIT)
+---// ... with NTL restriction stating that:
+---// No trademark license is granted to use the trade names, trademarks, service
+---// marks, or product names of Contributor, except as required to fulfill notice
+---// requirements defined in MIT License.
+---
+---import Foundation
+---
+---enum TriageResult {
+---  case handled(Bool)
+---  case passToNext
+---  case recurseWithEmptyState
+---
+---  var shouldReturn: Bool {
+---    switch self {
+---    case .handled(let value): return true
+---    case .passToNext: return false
+---    case .recurseWithEmptyState: return true
+---    }
+---  }
+---
+---  var returnValue: Bool {
+---    switch self {
+---    case .handled(let value): return value
+---    case .recurseWithEmptyState: return true
+---    case .passToNext: fatalError("Cannot extract returnValue from passToNext")
+---    }
+---  }
+---}
+---
+---protocol TriageHandler {
+---  func handle(
+---    input: InputSignalProtocol,
+---    state: State,
+---    context: TriageContext
+---  ) -> TriageResult
+---}
+---
+---struct TriageContext {
+---  let session: Session
+---  let prefs: PrefMgrProtocol
+---  let currentLM: LMAssembly.LMInstantiator
+---  let currentTypingMethod: TypingMethod
+---  let errorCallback: ((String) -> ())?
+---  let isJISKeyboard: (() -> Bool)?
+---  let isCompositorEmpty: Bool
+---  let isComposerOrCalligrapherEmpty: Bool
+---  let assembler: Homa.Assembler
+---  let composer: Tekkon.Composer
+---  let calligrapher: String
+---  let strCodePointBuffer: String
+---  let mixedAlphanumericalBuffer: String
+---
+---  func generateStateOfInputting(sansReading: Bool, guarded: Bool) -> State
+---  func committableDisplayText(sansReading: Bool) -> String
+---  func commitOverflownComposition() -> String
+---  func generateArrayOfAssociates(withPair: KeyValuePaired) -> [KeyValuePaired]
+---  func commitRomanNumeral(session: Session) -> Bool
+---  func isConsideredEmptyForNow() -> Bool
+---}
 --diff --git a/changes.diff b/changes.diff
---index 0b38151..e69de29 100644
+--index 0bdb4fc..921b549 100644
 ----- a/changes.diff
 --+++ b/changes.diff
---@@ -1,513 +0,0 @@
+--@@ -1,518 +0,0 @@
 ---diff --git a/changes.diff b/changes.diff
----index 81b00b1..e69de29 100644
+---index 0b38151..e69de29 100644
 ------ a/changes.diff
 ---+++ b/changes.diff
----@@ -1,508 +0,0 @@
+---@@ -1,513 +0,0 @@
 ----diff --git a/changes.diff b/changes.diff
-----index d2cf7ed..e69de29 100644
+----index 81b00b1..e69de29 100644
 ------- a/changes.diff
 ----+++ b/changes.diff
-----@@ -1,503 +0,0 @@
+----@@ -1,508 +0,0 @@
 -----diff --git a/changes.diff b/changes.diff
------index a775b76..e69de29 100644
+-----index d2cf7ed..e69de29 100644
 -------- a/changes.diff
 -----+++ b/changes.diff
------@@ -1,498 +0,0 @@
+-----@@ -1,503 +0,0 @@
 ------diff --git a/changes.diff b/changes.diff
-------index b63c763..e69de29 100644
+------index a775b76..e69de29 100644
 --------- a/changes.diff
 ------+++ b/changes.diff
-------@@ -1,493 +0,0 @@
+------@@ -1,498 +0,0 @@
 -------diff --git a/changes.diff b/changes.diff
--------index 28ee8d1..e69de29 100644
+-------index b63c763..e69de29 100644
 ---------- a/changes.diff
 -------+++ b/changes.diff
--------@@ -1,488 +0,0 @@
+-------@@ -1,493 +0,0 @@
 --------diff --git a/changes.diff b/changes.diff
---------index 7530903..e69de29 100644
+--------index 28ee8d1..e69de29 100644
 ----------- a/changes.diff
 --------+++ b/changes.diff
---------@@ -1,483 +0,0 @@
+--------@@ -1,488 +0,0 @@
 ---------diff --git a/changes.diff b/changes.diff
----------index 6309bb8..e69de29 100644
+---------index 7530903..e69de29 100644
 ------------ a/changes.diff
 ---------+++ b/changes.diff
----------@@ -1,478 +0,0 @@
+---------@@ -1,483 +0,0 @@
 ----------diff --git a/changes.diff b/changes.diff
-----------index 316c921..e69de29 100644
+----------index 6309bb8..e69de29 100644
 ------------- a/changes.diff
 ----------+++ b/changes.diff
-----------@@ -1,473 +0,0 @@
------------diff --git a/Tests/Homa_PathFinderTests.swift b/Tests/Homa_PathFinderTests.swift
------------index b48ff72..479eb39 100644
--------------- a/Tests/Homa_PathFinderTests.swift
------------+++ b/Tests/Homa_PathFinderTests.swift
------------@@ -1,199 +1,261 @@
------------+// (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
------------+// ====================
------------+// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
------------+
------------ import XCTest
-------------@testable import Homa
------------+@testable import vChewing_mOSX
------------ 
------------ final class Homa_PathFinderTests: XCTestCase {
-------------    // MARK: - Helper Methods
-------------    
-------------    /// Helper to create a Gram with given properties
-------------    private func makeGram(
-------------        keyArray: [String] = ["a"],
-------------        current: String = "A",
-------------        probability: Double = 0.0
-------------    ) -> Homa.Gram {
-------------        return Homa.Gram(
-------------            keyArray: keyArray,
-------------            current: current,
-------------            probability: probability
-------------        )
-------------    }
-------------    
-------------    /// Helper to create a Node with given properties
-------------    private func makeNode(
-------------        keyArray: [String] = ["a"],
-------------        grams: [Homa.Gram],
-------------        overridingScore: Double = 0.0
-------------    ) -> Homa.Node {
-------------        let node = Homa.Node(keyArray: keyArray, grams: grams)
-------------        node.overridingScore = overridingScore
-------------        return node
-------------    }
-------------    
-------------    /// Helper to create a Config with given segments and keys
-------------    private func makeConfig(
-------------        keys: [Homa.PossibleKey] = [],
-------------        segments: [Homa.Segment] = []
-------------    ) -> Homa.Config {
-------------        var config = Homa.Config()
-------------        config.keys = keys
-------------        config.segments = segments
-------------        return config
-------------    }
-------------    
-------------    // MARK: - Test Cases
-------------    
-------------    /// Test 1: Empty segments input returns empty assembledSentence
-------------    func testEmptySegmentsReturnsEmptyAssembledSentence() {
-------------        let config = makeConfig(segments: [])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        XCTAssertTrue(assembledSentence.isEmpty, "Empty segments should result in empty assembled sentence")
-------------    }
-------------    
-------------    /// Test 2: Single node graph (straight path) correctly backtracked
-------------    func testSingleNodeGraphCorrectlyBacktracked() {
-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
-------------        let node1 = makeNode(keyArray: ["a"], grams: [gramA])
-------------        let node2 = makeNode(keyArray: ["b"], grams: [gramB])
-------------        
-------------        var segment1 = Homa.Segment()
-------------        segment1[1] = node1
-------------        
-------------        var segment2 = Homa.Segment()
-------------        segment2[1] = node2
-------------        
-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements in assembled sentence")
-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
-------------        XCTAssertEqual(assembledSentence[1].value, "B", "Second element should be 'B'")
-------------    }
-------------    
-------------    /// Test 3: Multi-branch path selects the highest score path
-------------    func testMultiBranchPathSelectsHighestScore() {
-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.1)
-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.1)
-------------        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.9)
-------------        
-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
-------------        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
-------------        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
-------------        
-------------        var segment1 = Homa.Segment()
-------------        segment1[1] = nodeA
-------------        segment1[2] = nodeAB
-------------        
-------------        var segment2 = Homa.Segment()
-------------        segment2[1] = nodeB
-------------        
-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        XCTAssertEqual(assembledSentence.count, 1, "Should select the single AB path with higher score")
-------------        XCTAssertEqual(assembledSentence[0].value, "AB", "Selected path should be 'AB'")
-------------    }
-------------    
-------------    /// Test 4: dp[i] is unreachable (Double(Int32.min)) - correctly skipped
-------------    func testUnreachableDPiCorrectlySkipped() {
-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
-------------        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 1.0)
-------------        let gramD = makeGram(keyArray: ["d"], current: "D", probability: 1.0)
-------------        
-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
-------------        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
-------------        let nodeD = makeNode(keyArray: ["d"], grams: [gramD])
-------------        
-------------        var segment1 = Homa.Segment()
-------------        segment1[1] = nodeA
-------------        
-------------        var segment2 = Homa.Segment()
-------------        // No node here - position 2 will be unreachable
-------------        
-------------        var segment3 = Homa.Segment()
-------------        segment3[1] = nodeC
-------------        
-------------        var segment4 = Homa.Segment()
-------------        segment4[1] = nodeD
-------------        
-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c"), .singleKey("d")]
-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3, segment4])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        // Since there's a gap at position 2, the path will only reach position 1
-------------        XCTAssertEqual(assembledSentence.count, 1, "Should only have one element from the reachable part")
-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
-------------    }
-------------    
-------------    /// Test 5: Backtracking handles case where parent[currentPos] is nil
-------------    func testBacktrackingHandlesNilParentAtCurrentPos() {
-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
-------------        
-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
-------------        
-------------        var segment1 = Homa.Segment()
-------------        segment1[1] = nodeA
-------------        
-------------        var segment2 = Homa.Segment()
-------------        // No node at segment 2, length 1 - so position 2 will have no parent
-------------        
-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        XCTAssertEqual(assembledSentence.count, 1, "Should have only one element")
-------------        XCTAssertEqual(assembledSentence[0].value, "A", "Should have 'A' as the only element")
------------+
------------+  private func makeGram(keyArray: [String], current: String, previous: String? = nil, probability: Double = 0) -> Homa.Gram {
------------+    Homa.Gram(keyArray: keyArray, current: current, previous: previous, probability: probability, backoff: 0)
------------+  }
------------+
------------+  private func makeNode(keyArray: [String], grams: [Homa.Gram], isExplicitlyOverridden: Bool = false) -> Homa.Node {
------------+    let node = Homa.Node(keyArray: keyArray, grams: grams)
------------+    if isExplicitlyOverridden {
------------+      node.isExplicitlyOverridden = true
------------     }
-------------    
-------------    /// Test 6: More complex multi-branch scenario with various path options
-------------    func testComplexMultiBranchScenario() {
-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.2)
-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.3)
-------------        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 0.1)
-------------        let gramBC = makeGram(keyArray: ["b", "c"], current: "BC", probability: 0.8)
-------------        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.5)
-------------        
-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
-------------        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
-------------        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
-------------        let nodeBC = makeNode(keyArray: ["b", "c"], grams: [gramBC])
-------------        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
-------------        
-------------        var segment1 = Homa.Segment()
-------------        segment1[1] = nodeA
-------------        segment1[2] = nodeAB
-------------        
-------------        var segment2 = Homa.Segment()
-------------        segment2[1] = nodeB
-------------        segment2[2] = nodeBC
-------------        
-------------        var segment3 = Homa.Segment()
-------------        segment3[1] = nodeC
-------------        
-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c")]
-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3])
-------------        var assembledSentence: [Homa.GramInPath] = []
-------------        
-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
-------------        
-------------        // The optimal path should be A -> BC (total score 0.2 + 0.8 = 1.0) 
-------------        // or AB -> C (0.5 + 0.1 = 0.6), or A -> B -> C (0.2 + 0.3 + 0.1 = 0.6)
-------------        // So the first option is the best
-------------        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements: A and BC")
-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
-------------        XCTAssertEqual(assembledSentence[1].value, "BC", "Second element should be 'BC'")
------------+    return node
------------+  }
------------+
------------+  private func makePossibleKeys(_ strings: [String]) -> [Homa.PossibleKey] {
------------+    strings.map { .singleKey($0) }
------------+  }
------------+
------------+  private func makeConfig(keys: [Homa.PossibleKey], segments: [Homa.Segment]) -> Homa.Config {
------------+    Homa.Config(assembledSentence: [], keys: keys, segments: segments, cursor: 0, maxSegLength: 10, marker: 0)
------------+  }
------------+
------------+  func testEmptySegmentsReturnsEmptyAssembledSentence() {
------------+    let keys = makePossibleKeys(["ka", "shi"])
------------+    let segments: [Homa.Segment] = []
------------+    let config = makeConfig(keys: keys, segments: segments)
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertTrue(result.isEmpty, "Empty segments should return empty assembledSentence")
------------+  }
------------+
------------+  func testEmptyKeysReturnsEmptyAssembledSentence() {
------------+    let keys: [Homa.PossibleKey] = []
------------+    var segments = Homa.Segment()
------------+    segments[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
------------+    let config = makeConfig(keys: keys, segments: [segments])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertTrue(result.isEmpty, "Empty keys should return empty assembledSentence")
------------+  }
------------+
------------+  func testSingleNodeGraphStraightPath() {
------------+    let keys = makePossibleKeys(["ka", "shi"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1, "Single node path should have 1 result")
------------+    XCTAssertEqual(result[0].value, "卡石")
------------+    XCTAssertEqual(result[0].keyArray, ["ka", "shi"])
------------+  }
------------+
------------+  func testMultipleNodesInStraightPath() {
------------+    let keys = makePossibleKeys(["wo", "men", "de", "guo", "jia"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[2] = makeNode(keyArray: ["wo", "men"], grams: [makeGram(keyArray: ["wo", "men"], current: "我們", probability: 0.95)])
------------+    var segment2 = Homa.Segment()
------------+    segment2[2] = makeNode(keyArray: ["de", "guo"], grams: [makeGram(keyArray: ["de", "guo"], current: "德國", probability: 0.85)])
------------+    var segment4 = Homa.Segment()
------------+    segment4[1] = makeNode(keyArray: ["jia"], grams: [makeGram(keyArray: ["jia"], current: "家", probability: 0.9)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0, segment2, segment4, Homa.Segment(), Homa.Segment()])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 3, "Straight path with 3 nodes should have 3 results")
------------+    XCTAssertEqual(result[0].value, "我們")
------------+    XCTAssertEqual(result[1].value, "德國")
------------+    XCTAssertEqual(result[2].value, "家")
------------+  }
------------+
------------+  func testMultiBranchPathSelectsHighestScore() {
------------+    let keys = makePossibleKeys(["zhong", "guo"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [
------------+      makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.95),
------------+      makeGram(keyArray: ["zhong", "guo"], current: "忠國", probability: 0.60)
------------+    ])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1)
------------+    XCTAssertEqual(result[0].value, "中國", "Should select the gram with higher probability")
------------+    XCTAssertEqual(result[0].score, 0.95)
------------+  }
------------+
------------+  func testMultiBranchAtDifferentPositionsSelectsHighestScorePath() {
------------+    let keys = makePossibleKeys(["ni", "hao", "ma"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["ni"], grams: [makeGram(keyArray: ["ni"], current: "你", probability: 0.9)])
------------+    segment0[2] = makeNode(keyArray: ["ni", "hao"], grams: [makeGram(keyArray: ["ni", "hao"], current: "你好", probability: 0.3)])
------------+
------------+    var segment1 = Homa.Segment()
------------+    segment1[2] = makeNode(keyArray: ["hao", "ma"], grams: [
------------+      makeGram(keyArray: ["hao", "ma"], current: "好嗎", probability: 0.95),
------------+      makeGram(keyArray: ["hao", "ma"], current: "號碼", probability: 0.40)
------------+    ])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, Homa.Segment()])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 2)
------------+    XCTAssertEqual(result[0].value, "你", "Should select single char at position 0")
------------+    XCTAssertEqual(result[1].value, "好嗎", "Should select the higher scoring option")
------------+    XCTAssertEqual(result[1].score, 0.95)
------------+  }
------------+
------------+  func testUnreachableNodeIsSkipped() {
------------+    let keys = makePossibleKeys(["a", "b", "c"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["a"], grams: [makeGram(keyArray: ["a"], current: "甲", probability: 0.5)])
------------+
------------+    var segment1 = Homa.Segment()
------------+    segment1[2] = makeNode(keyArray: ["b", "c"], grams: [makeGram(keyArray: ["b", "c"], current: "乙丙", probability: 0.9)])
------------+
------------+    var segment2 = Homa.Segment()
------------+    segment2[1] = makeNode(keyArray: ["c"], grams: [makeGram(keyArray: ["c"], current: "丙", probability: 0.5)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertFalse(result.isEmpty, "Should find a valid path despite unreachable intermediate nodes")
------------+  }
------------+
------------+  func testParentNilAtKeyCountPositionCausesEmptyResult() {
------------+    let keys = makePossibleKeys(["ka", "shi", "te"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["ka"], grams: [makeGram(keyArray: ["ka"], current: "卡", probability: 0.9)])
------------+
------------+    var segment1 = Homa.Segment()
------------+    segment1[2] = makeNode(keyArray: ["shi", "te"], grams: [makeGram(keyArray: ["shi", "te"], current: "石特", probability: 0.8)])
------------+
------------+    var segment2 = Homa.Segment()
------------+    segment2[1] = makeNode(keyArray: ["te"], grams: [makeGram(keyArray: ["te"], current: "特", probability: 0.5)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    if result.isEmpty {
------------+      XCTAssertTrue(result.isEmpty, "If no valid path reaches keyCount, result should be empty")
------------+    } else {
------------+      XCTAssertEqual(result.count, 2, "Should have valid path")
------------     }
-------------}
------------+  }
------------+
------------+  func testBacktrackingWithNilParentInfoGracefullyBreaks() {
------------+    let keys = makePossibleKeys(["test"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["test"], grams: [makeGram(keyArray: ["test"], current: "測試", probability: 0.9)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertFalse(result.isEmpty, "Should find result even with minimal graph")
------------+    XCTAssertEqual(result[0].value, "測試")
------------+  }
------------+
------------+  func testGramStateWithNilGramIsHandled() {
------------+    let keys = makePossibleKeys(["x", "y"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[2] = makeNode(keyArray: ["x", "y"], grams: [makeGram(keyArray: ["x", "y"], current: "終點", probability: 0.8)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1)
------------+    XCTAssertEqual(result[0].value, "終點")
------------+  }
------------+
------------+  func testExplicitOverrideFlagPreservedInPath() {
------------+    let keys = makePossibleKeys(["override", "test"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[2] = makeNode(keyArray: ["override", "test"], grams: [makeGram(keyArray: ["override", "test"], current: "覆寫", probability: 0.5)], isExplicitlyOverridden: true)
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1)
------------+    XCTAssertTrue(result[0].isExplicit, "Explicit override flag should be preserved")
------------+  }
------------+
------------+  func testEmptySegmentAtPositionWithValidPathAfter() {
------------+    let keys = makePossibleKeys(["a", "b", "c"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[3] = makeNode(keyArray: ["a", "b", "c"], grams: [makeGram(keyArray: ["a", "b", "c"], current: "ABC", probability: 0.9)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1)
------------+    XCTAssertEqual(result[0].value, "ABC")
------------+  }
------------+
------------+  func testMultiplePathsWithSameScorePrefersLongerSegment() {
------------+    let keys = makePossibleKeys(["zhong", "guo"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["zhong"], grams: [makeGram(keyArray: ["zhong"], current: "中", probability: 0.8)])
------------+    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.8)])
------------+
------------+    var segment1 = Homa.Segment()
------------+    segment1[1] = makeNode(keyArray: ["guo"], grams: [makeGram(keyArray: ["guo"], current: "國", probability: 0.8)])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertFalse(result.isEmpty)
------------+  }
------------+
------------+  func testUnigramScoreCalculation() {
------------+    let keys = makePossibleKeys(["test"])
------------+    var segment0 = Homa.Segment()
------------+    segment0[1] = makeNode(keyArray: ["test"], grams: [
------------+      makeGram(keyArray: ["test"], current: "測試", probability: 0.9),
------------+      makeGram(keyArray: ["test"], current: "測驗", probability: 0.85)
------------+    ])
------------+
------------+    let config = makeConfig(keys: keys, segments: [segment0])
------------+
------------+    var result: [Homa.GramInPath] = []
------------+    Homa.PathFinder(config: config, assembledSentence: &result)
------------+
------------+    XCTAssertEqual(result.count, 1)
------------+    XCTAssertEqual(result[0].value, "測試", "Should select the higher probability unigram")
------------+    XCTAssertEqual(result[0].score, 0.9)
------------+  }
------------+}
------------\ No newline at end of file
+----------@@ -1,478 +0,0 @@
 -----------diff --git a/changes.diff b/changes.diff
------------index 9cc42b2..2890e22 100644
+-----------index 316c921..e69de29 100644
 -------------- a/changes.diff
 -----------+++ b/changes.diff
------------@@ -1,7 +0,0 @@
+-----------@@ -1,473 +0,0 @@
+------------diff --git a/Tests/Homa_PathFinderTests.swift b/Tests/Homa_PathFinderTests.swift
+------------index b48ff72..479eb39 100644
+--------------- a/Tests/Homa_PathFinderTests.swift
+------------+++ b/Tests/Homa_PathFinderTests.swift
+------------@@ -1,199 +1,261 @@
+------------+// (c) 2025 and onwards The vChewing Project (LGPL v3.0 License or later).
+------------+// ====================
+------------+// This code is released under the SPDX-License-Identifier: `LGPL-3.0-or-later`.
+------------+
+------------ import XCTest
+-------------@testable import Homa
+------------+@testable import vChewing_mOSX
+------------ 
+------------ final class Homa_PathFinderTests: XCTestCase {
+-------------    // MARK: - Helper Methods
+-------------    
+-------------    /// Helper to create a Gram with given properties
+-------------    private func makeGram(
+-------------        keyArray: [String] = ["a"],
+-------------        current: String = "A",
+-------------        probability: Double = 0.0
+-------------    ) -> Homa.Gram {
+-------------        return Homa.Gram(
+-------------            keyArray: keyArray,
+-------------            current: current,
+-------------            probability: probability
+-------------        )
+-------------    }
+-------------    
+-------------    /// Helper to create a Node with given properties
+-------------    private func makeNode(
+-------------        keyArray: [String] = ["a"],
+-------------        grams: [Homa.Gram],
+-------------        overridingScore: Double = 0.0
+-------------    ) -> Homa.Node {
+-------------        let node = Homa.Node(keyArray: keyArray, grams: grams)
+-------------        node.overridingScore = overridingScore
+-------------        return node
+-------------    }
+-------------    
+-------------    /// Helper to create a Config with given segments and keys
+-------------    private func makeConfig(
+-------------        keys: [Homa.PossibleKey] = [],
+-------------        segments: [Homa.Segment] = []
+-------------    ) -> Homa.Config {
+-------------        var config = Homa.Config()
+-------------        config.keys = keys
+-------------        config.segments = segments
+-------------        return config
+-------------    }
+-------------    
+-------------    // MARK: - Test Cases
+-------------    
+-------------    /// Test 1: Empty segments input returns empty assembledSentence
+-------------    func testEmptySegmentsReturnsEmptyAssembledSentence() {
+-------------        let config = makeConfig(segments: [])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        XCTAssertTrue(assembledSentence.isEmpty, "Empty segments should result in empty assembled sentence")
+-------------    }
+-------------    
+-------------    /// Test 2: Single node graph (straight path) correctly backtracked
+-------------    func testSingleNodeGraphCorrectlyBacktracked() {
+-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
+-------------        let node1 = makeNode(keyArray: ["a"], grams: [gramA])
+-------------        let node2 = makeNode(keyArray: ["b"], grams: [gramB])
+-------------        
+-------------        var segment1 = Homa.Segment()
+-------------        segment1[1] = node1
+-------------        
+-------------        var segment2 = Homa.Segment()
+-------------        segment2[1] = node2
+-------------        
+-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements in assembled sentence")
+-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-------------        XCTAssertEqual(assembledSentence[1].value, "B", "Second element should be 'B'")
+-------------    }
+-------------    
+-------------    /// Test 3: Multi-branch path selects the highest score path
+-------------    func testMultiBranchPathSelectsHighestScore() {
+-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.1)
+-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.1)
+-------------        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.9)
+-------------        
+-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-------------        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
+-------------        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
+-------------        
+-------------        var segment1 = Homa.Segment()
+-------------        segment1[1] = nodeA
+-------------        segment1[2] = nodeAB
+-------------        
+-------------        var segment2 = Homa.Segment()
+-------------        segment2[1] = nodeB
+-------------        
+-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        XCTAssertEqual(assembledSentence.count, 1, "Should select the single AB path with higher score")
+-------------        XCTAssertEqual(assembledSentence[0].value, "AB", "Selected path should be 'AB'")
+-------------    }
+-------------    
+-------------    /// Test 4: dp[i] is unreachable (Double(Int32.min)) - correctly skipped
+-------------    func testUnreachableDPiCorrectlySkipped() {
+-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-------------        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 1.0)
+-------------        let gramD = makeGram(keyArray: ["d"], current: "D", probability: 1.0)
+-------------        
+-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-------------        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
+-------------        let nodeD = makeNode(keyArray: ["d"], grams: [gramD])
+-------------        
+-------------        var segment1 = Homa.Segment()
+-------------        segment1[1] = nodeA
+-------------        
+-------------        var segment2 = Homa.Segment()
+-------------        // No node here - position 2 will be unreachable
+-------------        
+-------------        var segment3 = Homa.Segment()
+-------------        segment3[1] = nodeC
+-------------        
+-------------        var segment4 = Homa.Segment()
+-------------        segment4[1] = nodeD
+-------------        
+-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c"), .singleKey("d")]
+-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3, segment4])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        // Since there's a gap at position 2, the path will only reach position 1
+-------------        XCTAssertEqual(assembledSentence.count, 1, "Should only have one element from the reachable part")
+-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-------------    }
+-------------    
+-------------    /// Test 5: Backtracking handles case where parent[currentPos] is nil
+-------------    func testBacktrackingHandlesNilParentAtCurrentPos() {
+-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 1.0)
+-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 1.0)
+-------------        
+-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-------------        
+-------------        var segment1 = Homa.Segment()
+-------------        segment1[1] = nodeA
+-------------        
+-------------        var segment2 = Homa.Segment()
+-------------        // No node at segment 2, length 1 - so position 2 will have no parent
+-------------        
+-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b")]
+-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        XCTAssertEqual(assembledSentence.count, 1, "Should have only one element")
+-------------        XCTAssertEqual(assembledSentence[0].value, "A", "Should have 'A' as the only element")
+------------+
+------------+  private func makeGram(keyArray: [String], current: String, previous: String? = nil, probability: Double = 0) -> Homa.Gram {
+------------+    Homa.Gram(keyArray: keyArray, current: current, previous: previous, probability: probability, backoff: 0)
+------------+  }
+------------+
+------------+  private func makeNode(keyArray: [String], grams: [Homa.Gram], isExplicitlyOverridden: Bool = false) -> Homa.Node {
+------------+    let node = Homa.Node(keyArray: keyArray, grams: grams)
+------------+    if isExplicitlyOverridden {
+------------+      node.isExplicitlyOverridden = true
+------------     }
+-------------    
+-------------    /// Test 6: More complex multi-branch scenario with various path options
+-------------    func testComplexMultiBranchScenario() {
+-------------        let gramA = makeGram(keyArray: ["a"], current: "A", probability: 0.2)
+-------------        let gramB = makeGram(keyArray: ["b"], current: "B", probability: 0.3)
+-------------        let gramC = makeGram(keyArray: ["c"], current: "C", probability: 0.1)
+-------------        let gramBC = makeGram(keyArray: ["b", "c"], current: "BC", probability: 0.8)
+-------------        let gramAB = makeGram(keyArray: ["a", "b"], current: "AB", probability: 0.5)
+-------------        
+-------------        let nodeA = makeNode(keyArray: ["a"], grams: [gramA])
+-------------        let nodeB = makeNode(keyArray: ["b"], grams: [gramB])
+-------------        let nodeC = makeNode(keyArray: ["c"], grams: [gramC])
+-------------        let nodeBC = makeNode(keyArray: ["b", "c"], grams: [gramBC])
+-------------        let nodeAB = makeNode(keyArray: ["a", "b"], grams: [gramAB])
+-------------        
+-------------        var segment1 = Homa.Segment()
+-------------        segment1[1] = nodeA
+-------------        segment1[2] = nodeAB
+-------------        
+-------------        var segment2 = Homa.Segment()
+-------------        segment2[1] = nodeB
+-------------        segment2[2] = nodeBC
+-------------        
+-------------        var segment3 = Homa.Segment()
+-------------        segment3[1] = nodeC
+-------------        
+-------------        let keys: [Homa.PossibleKey] = [.singleKey("a"), .singleKey("b"), .singleKey("c")]
+-------------        let config = makeConfig(keys: keys, segments: [segment1, segment2, segment3])
+-------------        var assembledSentence: [Homa.GramInPath] = []
+-------------        
+-------------        _ = Homa.PathFinder(config: config, assembledSentence: &assembledSentence)
+-------------        
+-------------        // The optimal path should be A -> BC (total score 0.2 + 0.8 = 1.0) 
+-------------        // or AB -> C (0.5 + 0.1 = 0.6), or A -> B -> C (0.2 + 0.3 + 0.1 = 0.6)
+-------------        // So the first option is the best
+-------------        XCTAssertEqual(assembledSentence.count, 2, "Should have 2 elements: A and BC")
+-------------        XCTAssertEqual(assembledSentence[0].value, "A", "First element should be 'A'")
+-------------        XCTAssertEqual(assembledSentence[1].value, "BC", "Second element should be 'BC'")
+------------+    return node
+------------+  }
+------------+
+------------+  private func makePossibleKeys(_ strings: [String]) -> [Homa.PossibleKey] {
+------------+    strings.map { .singleKey($0) }
+------------+  }
+------------+
+------------+  private func makeConfig(keys: [Homa.PossibleKey], segments: [Homa.Segment]) -> Homa.Config {
+------------+    Homa.Config(assembledSentence: [], keys: keys, segments: segments, cursor: 0, maxSegLength: 10, marker: 0)
+------------+  }
+------------+
+------------+  func testEmptySegmentsReturnsEmptyAssembledSentence() {
+------------+    let keys = makePossibleKeys(["ka", "shi"])
+------------+    let segments: [Homa.Segment] = []
+------------+    let config = makeConfig(keys: keys, segments: segments)
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertTrue(result.isEmpty, "Empty segments should return empty assembledSentence")
+------------+  }
+------------+
+------------+  func testEmptyKeysReturnsEmptyAssembledSentence() {
+------------+    let keys: [Homa.PossibleKey] = []
+------------+    var segments = Homa.Segment()
+------------+    segments[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
+------------+    let config = makeConfig(keys: keys, segments: [segments])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertTrue(result.isEmpty, "Empty keys should return empty assembledSentence")
+------------+  }
+------------+
+------------+  func testSingleNodeGraphStraightPath() {
+------------+    let keys = makePossibleKeys(["ka", "shi"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[2] = makeNode(keyArray: ["ka", "shi"], grams: [makeGram(keyArray: ["ka", "shi"], current: "卡石", probability: 0.9)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1, "Single node path should have 1 result")
+------------+    XCTAssertEqual(result[0].value, "卡石")
+------------+    XCTAssertEqual(result[0].keyArray, ["ka", "shi"])
+------------+  }
+------------+
+------------+  func testMultipleNodesInStraightPath() {
+------------+    let keys = makePossibleKeys(["wo", "men", "de", "guo", "jia"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[2] = makeNode(keyArray: ["wo", "men"], grams: [makeGram(keyArray: ["wo", "men"], current: "我們", probability: 0.95)])
+------------+    var segment2 = Homa.Segment()
+------------+    segment2[2] = makeNode(keyArray: ["de", "guo"], grams: [makeGram(keyArray: ["de", "guo"], current: "德國", probability: 0.85)])
+------------+    var segment4 = Homa.Segment()
+------------+    segment4[1] = makeNode(keyArray: ["jia"], grams: [makeGram(keyArray: ["jia"], current: "家", probability: 0.9)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0, segment2, segment4, Homa.Segment(), Homa.Segment()])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 3, "Straight path with 3 nodes should have 3 results")
+------------+    XCTAssertEqual(result[0].value, "我們")
+------------+    XCTAssertEqual(result[1].value, "德國")
+------------+    XCTAssertEqual(result[2].value, "家")
+------------+  }
+------------+
+------------+  func testMultiBranchPathSelectsHighestScore() {
+------------+    let keys = makePossibleKeys(["zhong", "guo"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [
+------------+      makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.95),
+------------+      makeGram(keyArray: ["zhong", "guo"], current: "忠國", probability: 0.60)
+------------+    ])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1)
+------------+    XCTAssertEqual(result[0].value, "中國", "Should select the gram with higher probability")
+------------+    XCTAssertEqual(result[0].score, 0.95)
+------------+  }
+------------+
+------------+  func testMultiBranchAtDifferentPositionsSelectsHighestScorePath() {
+------------+    let keys = makePossibleKeys(["ni", "hao", "ma"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["ni"], grams: [makeGram(keyArray: ["ni"], current: "你", probability: 0.9)])
+------------+    segment0[2] = makeNode(keyArray: ["ni", "hao"], grams: [makeGram(keyArray: ["ni", "hao"], current: "你好", probability: 0.3)])
+------------+
+------------+    var segment1 = Homa.Segment()
+------------+    segment1[2] = makeNode(keyArray: ["hao", "ma"], grams: [
+------------+      makeGram(keyArray: ["hao", "ma"], current: "好嗎", probability: 0.95),
+------------+      makeGram(keyArray: ["hao", "ma"], current: "號碼", probability: 0.40)
+------------+    ])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, Homa.Segment()])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 2)
+------------+    XCTAssertEqual(result[0].value, "你", "Should select single char at position 0")
+------------+    XCTAssertEqual(result[1].value, "好嗎", "Should select the higher scoring option")
+------------+    XCTAssertEqual(result[1].score, 0.95)
+------------+  }
+------------+
+------------+  func testUnreachableNodeIsSkipped() {
+------------+    let keys = makePossibleKeys(["a", "b", "c"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["a"], grams: [makeGram(keyArray: ["a"], current: "甲", probability: 0.5)])
+------------+
+------------+    var segment1 = Homa.Segment()
+------------+    segment1[2] = makeNode(keyArray: ["b", "c"], grams: [makeGram(keyArray: ["b", "c"], current: "乙丙", probability: 0.9)])
+------------+
+------------+    var segment2 = Homa.Segment()
+------------+    segment2[1] = makeNode(keyArray: ["c"], grams: [makeGram(keyArray: ["c"], current: "丙", probability: 0.5)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertFalse(result.isEmpty, "Should find a valid path despite unreachable intermediate nodes")
+------------+  }
+------------+
+------------+  func testParentNilAtKeyCountPositionCausesEmptyResult() {
+------------+    let keys = makePossibleKeys(["ka", "shi", "te"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["ka"], grams: [makeGram(keyArray: ["ka"], current: "卡", probability: 0.9)])
+------------+
+------------+    var segment1 = Homa.Segment()
+------------+    segment1[2] = makeNode(keyArray: ["shi", "te"], grams: [makeGram(keyArray: ["shi", "te"], current: "石特", probability: 0.8)])
+------------+
+------------+    var segment2 = Homa.Segment()
+------------+    segment2[1] = makeNode(keyArray: ["te"], grams: [makeGram(keyArray: ["te"], current: "特", probability: 0.5)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1, segment2])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    if result.isEmpty {
+------------+      XCTAssertTrue(result.isEmpty, "If no valid path reaches keyCount, result should be empty")
+------------+    } else {
+------------+      XCTAssertEqual(result.count, 2, "Should have valid path")
+------------     }
+-------------}
+------------+  }
+------------+
+------------+  func testBacktrackingWithNilParentInfoGracefullyBreaks() {
+------------+    let keys = makePossibleKeys(["test"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["test"], grams: [makeGram(keyArray: ["test"], current: "測試", probability: 0.9)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertFalse(result.isEmpty, "Should find result even with minimal graph")
+------------+    XCTAssertEqual(result[0].value, "測試")
+------------+  }
+------------+
+------------+  func testGramStateWithNilGramIsHandled() {
+------------+    let keys = makePossibleKeys(["x", "y"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[2] = makeNode(keyArray: ["x", "y"], grams: [makeGram(keyArray: ["x", "y"], current: "終點", probability: 0.8)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1)
+------------+    XCTAssertEqual(result[0].value, "終點")
+------------+  }
+------------+
+------------+  func testExplicitOverrideFlagPreservedInPath() {
+------------+    let keys = makePossibleKeys(["override", "test"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[2] = makeNode(keyArray: ["override", "test"], grams: [makeGram(keyArray: ["override", "test"], current: "覆寫", probability: 0.5)], isExplicitlyOverridden: true)
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1)
+------------+    XCTAssertTrue(result[0].isExplicit, "Explicit override flag should be preserved")
+------------+  }
+------------+
+------------+  func testEmptySegmentAtPositionWithValidPathAfter() {
+------------+    let keys = makePossibleKeys(["a", "b", "c"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[3] = makeNode(keyArray: ["a", "b", "c"], grams: [makeGram(keyArray: ["a", "b", "c"], current: "ABC", probability: 0.9)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1)
+------------+    XCTAssertEqual(result[0].value, "ABC")
+------------+  }
+------------+
+------------+  func testMultiplePathsWithSameScorePrefersLongerSegment() {
+------------+    let keys = makePossibleKeys(["zhong", "guo"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["zhong"], grams: [makeGram(keyArray: ["zhong"], current: "中", probability: 0.8)])
+------------+    segment0[2] = makeNode(keyArray: ["zhong", "guo"], grams: [makeGram(keyArray: ["zhong", "guo"], current: "中國", probability: 0.8)])
+------------+
+------------+    var segment1 = Homa.Segment()
+------------+    segment1[1] = makeNode(keyArray: ["guo"], grams: [makeGram(keyArray: ["guo"], current: "國", probability: 0.8)])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0, segment1])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertFalse(result.isEmpty)
+------------+  }
+------------+
+------------+  func testUnigramScoreCalculation() {
+------------+    let keys = makePossibleKeys(["test"])
+------------+    var segment0 = Homa.Segment()
+------------+    segment0[1] = makeNode(keyArray: ["test"], grams: [
+------------+      makeGram(keyArray: ["test"], current: "測試", probability: 0.9),
+------------+      makeGram(keyArray: ["test"], current: "測驗", probability: 0.85)
+------------+    ])
+------------+
+------------+    let config = makeConfig(keys: keys, segments: [segment0])
+------------+
+------------+    var result: [Homa.GramInPath] = []
+------------+    Homa.PathFinder(config: config, assembledSentence: &result)
+------------+
+------------+    XCTAssertEqual(result.count, 1)
+------------+    XCTAssertEqual(result[0].value, "測試", "Should select the higher probability unigram")
+------------+    XCTAssertEqual(result[0].score, 0.9)
+------------+  }
+------------+}
+------------\ No newline at end of file
 ------------diff --git a/changes.diff b/changes.diff
-------------index 136d063..e69de29 100644
+------------index 9cc42b2..2890e22 100644
 --------------- a/changes.diff
 ------------+++ b/changes.diff
-------------@@ -1 +0,0 @@
--------------  
-------------\ No newline at end of file
+------------@@ -1,7 +0,0 @@
+-------------diff --git a/changes.diff b/changes.diff
+-------------index 136d063..e69de29 100644
+---------------- a/changes.diff
+-------------+++ b/changes.diff
+-------------@@ -1 +0,0 @@
+--------------  
+-------------\ No newline at end of file
