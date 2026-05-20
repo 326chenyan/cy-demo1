@@ -49,8 +49,8 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   /// 在指定時間內忽略檔案事件的通知回撥。
   public func suppressEvents(for interval: TimeInterval) {
     guard interval > 0 else { return }
-    let deadline = Date().addingTimeInterval(interval)
-    ignoreEventsLock.withLock {
+    stateLock.withLock {
+      let deadline = Date().addingTimeInterval(interval)
       if deadline > ignoreEventsUntil { ignoreEventsUntil = deadline }
     }
   }
@@ -73,6 +73,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
       NSFileCoordinator.removeFilePresenter(self)
       eventDebouncer?.invalidate()
       isMonitoring = false
+      ignoreEventsUntil = Date.distantPast
     }
   }
 
@@ -90,7 +91,6 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
 
   // MARK: Private
 
-  private let stateLock = NSLock()
   private var isMonitoring = false
 
   /// 使用 OperationQueue 配合 NSFilePresenter。
@@ -102,7 +102,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }()
 
   private var eventDebouncer: Debouncer?
-  private let ignoreEventsLock = NSLock()
+  private let stateLock = NSLock()
   private var ignoreEventsUntil = Date.distantPast
 
   private let resourceKeys: Set<URLResourceKey> = [
@@ -113,38 +113,35 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   ]
 
   private func updateDebouncer() {
-    eventDebouncer?.invalidate()
-    eventDebouncer = debounceInterval > 0
-      ? Debouncer(delay: debounceInterval, queue: .main)
-      : nil
+    stateLock.withLock {
+      eventDebouncer?.invalidate()
+      eventDebouncer = debounceInterval > 0
+        ? Debouncer(delay: debounceInterval, queue: .main)
+        : nil
+    }
   }
 
   private func handleFolderDidChange() {
-    stateLock.withLock {
-      guard isMonitoring else { return }
-      if let eventDebouncer {
-        eventDebouncer.schedule { [weak self] in
-          guard let this = self else { return }
-          this.notifyIfReady()
-        }
-        return
+    let (debouncer, monitoring) = stateLock.withLock { (eventDebouncer, isMonitoring) }
+    guard monitoring else { return }
+    if let debouncer {
+      debouncer.schedule { [weak self] in
+        guard let self, self.stateLock.withLock({ self.isMonitoring }) else { return }
+        self.notifyIfReady()
       }
-      notifyIfReady()
+      return
     }
+    notifyIfReady()
   }
 
   private func notifyIfReady() {
-    stateLock.withLock {
-      guard isMonitoring else { return }
-      guard !shouldIgnoreDueToSelfWrites() else { return }
-    }
+    guard stateLock.withLock({ isMonitoring }) else { return }
+    guard !shouldIgnoreDueToSelfWrites() else { return }
     guard !shouldDeferDueToCloudDownload() else { return }
 
     DispatchQueue.main.async { [weak self] in
-      self?.stateLock.withLock {
-        guard self?.isMonitoring == true else { return }
-        self?.folderDidChange?()
-      }
+      guard let self, self.stateLock.withLock({ self.isMonitoring }) else { return }
+      self.folderDidChange?()
     }
   }
 
@@ -152,6 +149,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
     let fileManager = FileManager.default
     let options: FileManager.DirectoryEnumerationOptions = [.skipsSubdirectoryDescendants]
 
+    // 注意：在 Sandbox 中，存取 iCloud 目錄可能需要 Security-Scoped Access
     let shouldAccess = url.startAccessingSecurityScopedResource()
     defer { if shouldAccess { url.stopAccessingSecurityScopedResource() } }
 
@@ -165,6 +163,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
       guard let values = try? fileURL.resourceValues(forKeys: resourceKeys) else { continue }
       if values.isDirectory == true { continue }
       guard values.isUbiquitousItem == true else { continue }
+      // 如果文件正在從雲端下載，暫時不觸發變動通知
       if values.ubiquitousItemDownloadingStatus != .current || values.ubiquitousItemIsDownloading == true {
         return true
       }
@@ -173,7 +172,7 @@ public final class FolderMonitor: NSObject, NSFilePresenter {
   }
 
   private func shouldIgnoreDueToSelfWrites() -> Bool {
-    ignoreEventsLock.withLock {
+    stateLock.withLock {
       Date() < ignoreEventsUntil
     }
   }
