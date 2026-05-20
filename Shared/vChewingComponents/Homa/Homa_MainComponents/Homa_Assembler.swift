@@ -39,6 +39,8 @@ extension Homa {
       self.perceptor = target.perceptor
       self.gramQueryCache = target.gramQueryCache
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
+      self.undoStack = target.undoStack
+      self.redoStack = target.redoStack
     }
 
     // MARK: Public
@@ -144,6 +146,8 @@ extension Homa {
       config.clear()
       gramQueryCache.removeAll(keepingCapacity: true)
       gramQueryCacheOrder.removeAll(keepingCapacity: true)
+      undoStack.removeAll()
+      redoStack.removeAll()
     }
 
     /// 在游標位置插入給定的索引鍵（單一讀音，無聲調替代）。
@@ -165,6 +169,7 @@ extension Homa {
       guard !givenKeys.isEmpty, givenKeys.allSatisfy(\.isValid) else {
         throw Homa.Exception.givenKeyIsEmpty
       }
+      let previousState = config.hardCopy
       let gridBackup = segments
       var keyExistenceChecked = [GramQueryCacheKey: Bool]()
       var warmupQueryBuffer = [GramQueryCacheKey: [Homa.Gram]]()
@@ -191,6 +196,8 @@ extension Homa {
         throw error
       }
       cursor += givenKeys.count // 游標必須得在執行 assignNodes() 之後才可以變動。
+      // 記錄操作前的狀態
+      saveStateForUndo(previousState)
     }
 
     /// 在游標位置插入給定的多個索引鍵（由外部傳入的 [[String]] 陣列）。
@@ -219,6 +226,7 @@ extension Homa {
       guard !isCursorAtEdge(direction: direction) else {
         throw Homa.Exception.deleteKeyAgainstBorder
       }
+      let previousState = config.hardCopy
       let isBackSpace: Bool = direction == .rear ? true : false
       keys.remove(at: cursor - (isBackSpace ? 1 : 0))
       cursor -= isBackSpace ? 1 : 0 // 在縮節之前。
@@ -230,6 +238,8 @@ extension Homa {
         // 然而，assignNodes 可能因範圍內已有現成節點而拋出 noNodesAssigned，此時仍須重新組句。
         assemble()
       }
+      // 記錄操作前的狀態
+      saveStateForUndo(previousState)
     }
 
     /// 獲取當前標記得範圍。這個函式只能是函式、而非只讀變數。
@@ -648,6 +658,8 @@ extension Homa {
       self.perceptor = perceptor
       self.gramQueryCache = [:]
       self.gramQueryCacheOrder = []
+      self.undoStack = []
+      self.redoStack = []
     }
 
     /// 複製指定的組字引擎處理器。
@@ -660,6 +672,8 @@ extension Homa {
       self.perceptor = target.perceptor
       self.gramQueryCache = target.gramQueryCache
       self.gramQueryCacheOrder = target.gramQueryCacheOrder
+      self.undoStack = target.undoStack
+      self.redoStack = target.redoStack
     }
 
     // MARK: Public
@@ -765,6 +779,8 @@ extension Homa {
       config.clear()
       gramQueryCache.removeAll(keepingCapacity: true)
       gramQueryCacheOrder.removeAll(keepingCapacity: true)
+      undoStack.removeAll()
+      redoStack.removeAll()
     }
 
     /// 在游標位置插入給定的索引鍵（單一讀音，無聲調替代）。
@@ -786,6 +802,7 @@ extension Homa {
       guard !givenKeys.isEmpty, givenKeys.allSatisfy(\.isValid) else {
         throw Homa.Exception.givenKeyIsEmpty
       }
+      let previousState = config.hardCopy
       let gridBackup = segments
       var keyExistenceChecked = [GramQueryCacheKey: Bool]()
       var warmupQueryBuffer = [GramQueryCacheKey: [Homa.Gram]]()
@@ -812,6 +829,8 @@ extension Homa {
         throw error
       }
       cursor += givenKeys.count // 游標必須得在執行 assignNodes() 之後才可以變動。
+      // 記錄操作前的狀態
+      saveStateForUndo(previousState)
     }
 
     /// 在游標位置插入給定的多個索引鍵（由外部傳入的 [[String]] 陣列）。
@@ -840,6 +859,7 @@ extension Homa {
       guard !isCursorAtEdge(direction: direction) else {
         throw Homa.Exception.deleteKeyAgainstBorder
       }
+      let previousState = config.hardCopy
       let isBackSpace: Bool = direction == .rear ? true : false
       keys.remove(at: cursor - (isBackSpace ? 1 : 0))
       cursor -= isBackSpace ? 1 : 0 // 在縮節之前。
@@ -851,6 +871,8 @@ extension Homa {
         // 然而，assignNodes 可能因範圍內已有現成節點而拋出 noNodesAssigned，此時仍須重新組句。
         assemble()
       }
+      // 記錄操作前的狀態
+      saveStateForUndo(previousState)
     }
 
     /// 獲取當前標記得範圍。這個函式只能是函式、而非只讀變數。
@@ -1062,6 +1084,44 @@ extension Homa {
     private var gramQueryCache: [GramQueryCacheKey: [Homa.Gram]]
     // 記錄插入順序，供淘汰使用（最舊的鍵在最前面）。
     private var gramQueryCacheOrder: [GramQueryCacheKey]
+    
+    // MARK: - Undo/Redo Support
+    
+    private static let maxUndoSteps = 20
+    private var undoStack: [Homa.Config] = []
+    private var redoStack: [Homa.Config] = []
+    
+    /// 判斷是否可以執行撤銷操作。
+    public var canUndo: Bool { !undoStack.isEmpty }
+    
+    /// 判斷是否可以執行重做操作。
+    public var canRedo: Bool { !redoStack.isEmpty }
+    
+    /// 撤銷上一次操作。
+    public func undo() {
+        guard !undoStack.isEmpty else { return }
+        let previousState = undoStack.removeLast()
+        redoStack.append(config.hardCopy)
+        config = previousState
+    }
+    
+    /// 重做上一次被撤銷的操作。
+    public func redo() {
+        guard !redoStack.isEmpty else { return }
+        let nextState = redoStack.removeLast()
+        undoStack.append(config.hardCopy)
+        config = nextState
+    }
+    
+    /// 記錄指定狀態（預設為當前狀態）到撤銷棧，並清空重做棧。
+    private func saveStateForUndo(_ state: Homa.Config? = nil) {
+      let stateToSave = state ?? config.hardCopy
+      undoStack.append(stateToSave)
+      if undoStack.count > Self.maxUndoSteps {
+        undoStack.removeFirst()
+      }
+      redoStack.removeAll()
+    }
 
     private static func sortGramRAW(_ lhs: Homa.GramRAW, _ rhs: Homa.GramRAW) -> Bool {
       if lhs.keyArray.count != rhs.keyArray.count {
