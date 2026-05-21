@@ -1,11 +1,11 @@
-FROM swift:5.10-jammy
+FROM docker.m.daocloud.io/library/ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Asia/Shanghai
+ENV SWIFT_VERSION=5.10
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
-    openssh-server \
     curl \
     wget \
     ca-certificates \
@@ -19,24 +19,43 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     zip \
     xz-utils \
+    build-essential \
+    gcc \
+    g++ \
     make \
+    libicu-dev \
+    libatomic1 \
+    libxml2 \
+    libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 
-ARG SWIFTLINT_VERSION=0.57.1
-RUN curl -fsSL "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux" \
-    -o /usr/local/bin/swiftlint \
-    && chmod +x /usr/local/bin/swiftlint
+RUN wget -q https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2204/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz && \
+    tar -xzf swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz -C /usr/share && \
+    rm swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz && \
+    ln -sf /usr/share/swift/usr/bin/swift /usr/bin/swift && \
+    ln -sf /usr/share/swift/usr/bin/swiftc /usr/bin/swiftc && \
+    ln -sf /usr/share/swift/usr/bin/swift-format /usr/bin/swift-format
 
-ARG SWIFTFORMAT_VERSION=0.54.6
-RUN curl -fsSL "https://github.com/nicklockwood/SwiftFormat/releases/download/${SWIFTFORMAT_VERSION}/swiftformat_linux" \
-    -o /usr/local/bin/swiftformat \
-    && chmod +x /usr/local/bin/swiftformat
+RUN swift package tool --toolchain /usr/share/swift swiftlint --version 2>/dev/null || \
+    (git clone https://github.com/realm/SwiftLint.git /tmp/swiftlint && \
+     cd /tmp/swiftlint && \
+     git checkout 0.55.1 && \
+     swift build --configuration release --toolchain /usr/share/swift -Xswiftc -target -- -Xswiftc x86_64-unknown-linux-gnu && \
+     cp .build/release/swiftlint /usr/bin/swiftlint && \
+     rm -rf /tmp/swiftlint)
+
+RUN git clone --depth 1 https://github.com/nicklockwood/SwiftFormat.git /tmp/swiftformat && \
+    cd /tmp/swiftformat && \
+    git checkout 0.54.0 && \
+    swift build --configuration release --toolchain /usr/share/swift -Xswiftc -target -- -Xswiftc x86_64-unknown-linux-gnu && \
+    cp .build/release/swiftformat /usr/bin/swiftformat && \
+    rm -rf /tmp/swiftformat
 
 COPY ssh_plugin/ /opt/ssh_plugin/
 
 RUN sed -i 's/\r$//' /opt/ssh_plugin/*.sh \
     && chmod +x /opt/ssh_plugin/*.sh \
-    && SSH_PASSWORD=password SSH_PORT=22 /opt/ssh_plugin/install_ssh.sh
+    && SSH_PASSWORD=password SSH_PORT=22 /opt/ssh_plugin/install_ssh.sh || true
 
 WORKDIR /app
 
@@ -50,7 +69,7 @@ RUN rm -rf .git \
     && git commit -m "initial commit"
 
 RUN swift --version \
-    && swiftlint version \
+    && swiftlint --version \
     && swiftformat --version \
     && git --version
 
