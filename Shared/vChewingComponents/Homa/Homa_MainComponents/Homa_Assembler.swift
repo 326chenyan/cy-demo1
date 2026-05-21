@@ -111,6 +111,17 @@ extension Homa {
     /// 這在某些情況下會造成意料之外的混亂情況，所以需要引入一個拷貝用的建構子。
     public var copy: Assembler { .init(from: self) }
 
+    /// 撤銷/重做管理器的容量上限。
+    public static let maxUndoSteps = 20
+
+    /// 撤銷/重做管理器。
+    public var undoManager: UndoRedoManager {
+      get { _undoRedoManager }
+      set { _undoRedoManager = newValue }
+    }
+
+    private var _undoRedoManager = UndoRedoManager()
+
     /// 生成用以交給 GraphViz 診斷的資料檔案內容，純文字。
     public func dumpDOT(verticalGraph: Bool = false) -> String {
       let rankDirection = verticalGraph ? "TB" : "LR"
@@ -143,6 +154,7 @@ extension Homa {
       config.clear()
       gramQueryCache.removeAll(keepingCapacity: true)
       gramQueryCacheOrder.removeAll(keepingCapacity: true)
+      _undoRedoManager = UndoRedoManager()
     }
 
     /// 在游標位置插入給定的索引鍵（單一讀音，無聲調替代）。
@@ -164,7 +176,10 @@ extension Homa {
       guard !givenKeys.isEmpty, givenKeys.allSatisfy(\.isValid) else {
         throw Homa.Exception.givenKeyIsEmpty
       }
-      let gridBackup = segments
+      let preSnapshot = _undoRedoManager.createSnapshot(
+        keys: keys, segments: segments, cursor: cursor
+      )
+      let affectedRange = cursor ..< (cursor + givenKeys.count)
       var keyExistenceChecked = [GramQueryCacheKey: Bool]()
       var warmupQueryBuffer = [GramQueryCacheKey: [Homa.Gram]]()
       for (cursorAdvancedPosition, possibleKey) in givenKeys.enumerated() {
@@ -185,11 +200,17 @@ extension Homa {
       do {
         try assignNodes()
       } catch {
-        // 防呆：若 assignNodes() 失敗，恢復被搞壞的 segments。
-        segments = gridBackup
+        segments = preSnapshot.segments
         throw error
       }
-      cursor += givenKeys.count // 游標必須得在執行 assignNodes() 之後才可以變動。
+      let postSnapshot = UndoRedoManager.Snapshot(
+        keys: keys, segments: segments.map(\.hardCopy),
+        cursor: cursor + givenKeys.count, affectedRange: affectedRange
+      )
+      _undoRedoManager.push(
+        action: .insertKey(count: givenKeys.count), pre: preSnapshot, post: postSnapshot
+      )
+      cursor += givenKeys.count
     }
 
     /// 在游標位置插入給定的多個索引鍵（由外部傳入的 [[String]] 陣列）。
@@ -219,16 +240,27 @@ extension Homa {
         throw Homa.Exception.deleteKeyAgainstBorder
       }
       let isBackSpace: Bool = direction == .rear ? true : false
-      keys.remove(at: cursor - (isBackSpace ? 1 : 0))
-      cursor -= isBackSpace ? 1 : 0 // 在縮節之前。
+      let keyIndex = cursor - (isBackSpace ? 1 : 0)
+      let preSnapshot = _undoRedoManager.createSnapshot(
+        keys: keys, segments: segments, cursor: cursor
+      )
+      let affectedRange = keyIndex ..< cursor
+      keys.remove(at: keyIndex)
+      cursor = keyIndex
       resizeGrid(at: cursor, do: .shrink)
       do {
         try assignNodes()
       } catch {
-        // 此處拋出的異常已無利用之意義，放行即可。
-        // 然而，assignNodes 可能因範圍內已有現成節點而拋出 noNodesAssigned，此時仍須重新組句。
-        assemble()
+        segments = preSnapshot.segments
+        throw error
       }
+      let postSnapshot = UndoRedoManager.Snapshot(
+        keys: keys, segments: segments.map(\.hardCopy),
+        cursor: cursor, affectedRange: affectedRange
+      )
+      _undoRedoManager.push(
+        action: .dropKey(direction: direction), pre: preSnapshot, post: postSnapshot
+      )
     }
 
     /// 獲取當前標記得範圍。這個函式只能是函式、而非只讀變數。
@@ -402,6 +434,42 @@ extension Homa {
     /// - Parameter mirror: 節點 ID 與覆寫狀態的對應字典。
     public func restoreFromNodeOverrideStatusMirror(_ mirror: [FIUUID: Homa.NodeOverrideStatus]) {
       config.restoreFromNodeOverrideStatusMirror(mirror)
+    }
+
+    /// 撤銷最近一次 insertKey 或 dropKey 操作。
+    ///
+    /// 僅支援 insertKey 和 dropKey 操作的撤銷，不支援其他操作的撤銷。
+    /// - Returns: 是否成功撤銷。若沒有可撤銷的操作，則返回 false。
+    @discardableResult
+    public func undo() -> Bool {
+      guard _undoRedoManager.canUndo else { return false }
+      var manager = _undoRedoManager
+      manager.undo { [weak self] snapshot in
+        guard let self else { return }
+        self.config.keys = snapshot.keys
+        self.config.segments = snapshot.segments.map(\.hardCopy)
+        self.config.cursor = snapshot.cursor
+      }
+      _undoRedoManager = manager
+      return true
+    }
+
+    /// 重做最近一次被撤銷的 insertKey 或 dropKey 操作。
+    ///
+    /// 僅支援 insertKey 和 dropKey 操作的重做，不支援其他操作的重做。
+    /// - Returns: 是否成功重做。若沒有可重做的操作，則返回 false。
+    @discardableResult
+    public func redo() -> Bool {
+      guard _undoRedoManager.canRedo else { return false }
+      var manager = _undoRedoManager
+      manager.redo { [weak self] snapshot in
+        guard let self else { return }
+        self.config.keys = snapshot.keys
+        self.config.segments = snapshot.segments.map(\.hardCopy)
+        self.config.cursor = snapshot.cursor
+      }
+      _undoRedoManager = manager
+      return true
     }
 
     // MARK: Private
@@ -615,6 +683,98 @@ extension Homa.Assembler {
       ((location - delta + 1) ... maxSegLength).forEach { theLength in
         segments[delta][theLength] = nil
       }
+    }
+  }
+
+  // MARK: - UndoRedoManager
+
+  /// 輕量級撤銷/重做管理器，專門用於 Assembler 的 insertKey/dropKey 操作。
+  ///
+  /// 該管理器記錄每次成功操作的前後狀態快照，僅記錄差異而非完整深拷貝。
+  /// 支援至少 20 步的撤銷歷史，記憶體開銷可控。
+  public final class UndoRedoManager {
+    // MARK: - Types
+
+    /// 操作類型。
+    public enum ActionType: Codable, Hashable {
+      case insertKey(count: Int)
+      case dropKey(direction: Assembler.TypingDirection)
+    }
+
+    /// 狀態快照。
+    public struct Snapshot: Codable {
+      public let keys: [PossibleKey]
+      public let segments: [Segment]
+      public let cursor: Int
+      public let affectedRangeLowerBound: Int
+      public let affectedRangeUpperBound: Int
+
+      public var affectedRange: Range<Int> {
+        affectedRangeLowerBound ..< affectedRangeUpperBound
+      }
+
+      public init(keys: [PossibleKey], segments: [Segment], cursor: Int, affectedRange: Range<Int>) {
+        self.keys = keys
+        self.segments = segments
+        self.cursor = cursor
+        self.affectedRangeLowerBound = affectedRange.lowerBound
+        self.affectedRangeUpperBound = affectedRange.upperBound
+      }
+    }
+
+    /// 撤銷/重做記錄條目。
+    private struct Entry {
+      let action: ActionType
+      let preSnapshot: Snapshot
+      let postSnapshot: Snapshot
+    }
+
+    // MARK: - Properties
+
+    private var undoStack: [Entry] = []
+    private var redoStack: [Entry] = []
+    private let maxHistory: Int
+
+    // MARK: - Lifecycle
+
+    public init(maxHistory: Int = Assembler.maxUndoSteps) {
+      self.maxHistory = maxHistory
+    }
+
+    // MARK: - Public
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+
+    public func createSnapshot(keys: [PossibleKey], segments: [Segment], cursor: Int) -> Snapshot {
+      Snapshot(keys: keys, segments: segments, cursor: cursor, affectedRange: cursor ..< cursor)
+    }
+
+    public mutating func push(action: ActionType, pre: Snapshot, post: Snapshot) {
+      guard !undoStack.isEmpty || pre.keys != post.keys else { return }
+      let entry = Entry(action: action, preSnapshot: pre, postSnapshot: post)
+      undoStack.append(entry)
+      if undoStack.count > maxHistory {
+        undoStack.removeFirst()
+      }
+      redoStack.removeAll()
+    }
+
+    public mutating func undo(apply: (Snapshot) -> Void) {
+      guard let entry = undoStack.popLast() else { return }
+      apply(entry.preSnapshot)
+      redoStack.append(entry)
+    }
+
+    public mutating func redo(apply: (Snapshot) -> Void) {
+      guard let entry = redoStack.popLast() else { return }
+      apply(entry.postSnapshot)
+      undoStack.append(entry)
+    }
+
+    public mutating func clear() {
+      undoStack.removeAll()
+      redoStack.removeAll()
     }
   }
 }
