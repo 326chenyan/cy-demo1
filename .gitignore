@@ -231,3 +231,4 @@ _UpgradeReport_Files/
 __pycache__/
 ~$*
 DataCompiler/dataCompiler.exe
+*.diff
