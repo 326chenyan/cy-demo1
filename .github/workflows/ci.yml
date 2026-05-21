@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build CI image
+        run: docker build -t vchewing-ci .
+      - name: Verify toolchain
+        run: docker run --rm --entrypoint bash vchewing-ci -lc 'swift --version && swiftlint version && swiftformat --version'
+      - name: Run SwiftFormat lint
+        run: docker run --rm --entrypoint bash vchewing-ci -lc 'swiftformat --lint --config .swiftformat .'
+      - name: Run SwiftLint
+        run: docker run --rm --entrypoint bash vchewing-ci -lc 'swiftlint lint --strict --config .swiftlint.yml'
