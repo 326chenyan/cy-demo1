@@ -2,44 +2,41 @@ name: CI
 
 on:
   pull_request:
-    branches:
-      - main
-      - master
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
   lint:
-    name: Lint & Format Check
     runs-on: ubuntu-latest
-    
-    # We can use the container we just built, or just a generic one, but normally CI runs natively 
-    # with the tools. Since we want to ensure swiftlint runs in PR, let's setup swiftlint.
-    # Alternatively, use GitHub actions for swiftlint.
+    container:
+      image: swift:5.10-jammy
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install SwiftLint
         run: |
-          wget -q https://github.com/realm/SwiftLint/releases/download/0.63.2/swiftlint_linux_amd64.zip
-          unzip -q swiftlint_linux_amd64.zip -d swiftlint_tmp
-          sudo cp swiftlint_tmp/swiftlint /usr/local/bin/
-          rm -rf swiftlint_linux_amd64.zip swiftlint_tmp
-          swiftlint --version
-          
+          SWIFTLINT_VERSION=0.57.1
+          curl -fsSL "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux" \
+            -o /usr/local/bin/swiftlint
+          chmod +x /usr/local/bin/swiftlint
+
+      - name: Run SwiftLint
+        run: make lint
+
+  format-check:
+    runs-on: ubuntu-latest
+    container:
+      image: swift:5.10-jammy
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Install SwiftFormat
         run: |
-          wget -q https://github.com/nicklockwood/SwiftFormat/releases/download/0.61.1/swiftformat_linux.zip
-          unzip -q swiftformat_linux.zip -d swiftformat_tmp
-          sudo cp swiftformat_tmp/swiftformat /usr/local/bin/
-          rm -rf swiftformat_linux.zip swiftformat_tmp
-          swiftformat --version
-          
-      - name: Run SwiftLint
-        run: swiftlint lint --strict
-        
-      - name: Run SwiftFormat
-        run: swiftformat --lint .
+          SWIFTFORMAT_VERSION=0.54.6
+          curl -fsSL "https://github.com/nicklockwood/SwiftFormat/releases/download/${SWIFTFORMAT_VERSION}/swiftformat_linux" \
+            -o /usr/local/bin/swiftformat
+          chmod +x /usr/local/bin/swiftformat
+
+      - name: Check formatting
+        run: |
+          swiftformat --lint --swiftversion 5.5 --indent 2 ./
